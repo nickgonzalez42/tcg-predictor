@@ -151,8 +151,8 @@ def init_db(conn):
             price      REAL    NOT NULL,   -- TCGplayer Near Mint market price
             PRIMARY KEY (game, product_id, date)
         );
-        CREATE INDEX IF NOT EXISTS idx_tcgnm_game_pid
-            ON tcg_nm_history(game, product_id);
+        -- No (game, product_id) index: the primary key starts with those
+        -- two columns and serves the same lookups (dropped 2026-11-29).
 
         -- Market depth (2026-10-14, user request): the same search response
         -- also carries each card's supply picture, previously dropped on the
@@ -169,8 +169,8 @@ def init_db(conn):
             lowest_price    REAL,               -- cheapest ask (vs market = spread)
             PRIMARY KEY (game, product_id, date)
         );
-        CREATE INDEX IF NOT EXISTS idx_tcgdepth_game_pid
-            ON tcg_depth_history(game, product_id);
+        -- No (game, product_id) index: the primary key starts with those
+        -- two columns and serves the same lookups (dropped 2026-11-29).
 
         -- Per-set completion marker for the day (mirrors set_counts' role in the
         -- catalog scrape): a set is recorded only after every page arrived, so a

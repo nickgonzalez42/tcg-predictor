@@ -667,7 +667,7 @@ def main():
                 price      REAL    NOT NULL,
                 source     TEXT    NOT NULL,
                 PRIMARY KEY (game, product_id, printing, grade, date)
-            );
+            ) WITHOUT ROWID;   -- the row lives in the key's b-tree, once (2026-11-29)
             """
         )
         conn.executemany(
@@ -677,11 +677,12 @@ def main():
             "INSERT OR REPLACE INTO price_history_unified (game, product_id, "
             "printing, grade, date, price, source) VALUES (?,?,?,?,?,?,?)", labeled_rows)
         conn.commit()
-        # Covering index for the API's tier-history reads (latest/anchor prices,
-        # sparklines). The PK autoindex can find the rows but not carry the price,
-        # so each row costs a main-table fetch — a whole-game history sort on magic
-        # touches 3M+ rows that way. Built after the bulk insert (faster); the
-        # nightly incremental path updates it in place.
+        # Index for the API's tier-history reads (latest/anchor prices,
+        # sparklines): one grade of one game in product and date order, price
+        # included. The table itself is keyed product, printing, grade, date,
+        # so a whole-game history sort on magic would walk every grade's rows.
+        # Built after the bulk insert (faster); the nightly incremental path
+        # updates it in place.
         conn.execute(
             "CREATE INDEX idx_history_tier ON price_history_unified "
             "(game, grade, product_id, date, price)")

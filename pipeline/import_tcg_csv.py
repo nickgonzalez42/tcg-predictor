@@ -30,11 +30,11 @@ Writes (pricecharting.db unless noted):
                     on a null marketPrice) rather than switching printings.
   tcg_csv_imports   one row per (game, date) with counts; makes reruns
                     idempotent (--force re-imports).
-  one-piece/tcg_csv.db  condition_history: every priced SKU row (all
+  one-piece/tcg_csv.db  condition_history: every priced SKU (all
                     conditions, all printings; market, low, low+shipping) —
-                    the LP/MP/HP series and asks the crawl never had. A
-                    separate file so the 8 GB pricecharting.db (rsynced
-                    nightly) doesn't grow by ~600k rows a day.
+                    the LP/MP/HP series and asks the crawl never had. Stored
+                    as changes, a row only when a SKU's prices move; read it
+                    through condition_store.night() / series().
   cards.printings / base_printing (catalog DBs): derived cache, stamped the
                     way printing_ingest stamps it.
 
@@ -72,6 +72,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _paths import DATA_DIR as BASE
+import condition_store
 from games import GAMES, ALL_GAMES, db_path
 from export_tcg_csv import INCOMING_DIR, EXPORT_DIR, PORTAL_LINES, pick_option
 from scrape_tcg_nm_prices import PC_DB, TCG_NM_ONLY_CSV, NM_BLOCKLIST_CSV, PINS_CSV
@@ -181,20 +182,7 @@ def init_pc(conn):
 
 
 def init_csv_db(conn):
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS condition_history (
-            game       TEXT    NOT NULL,
-            product_id INTEGER NOT NULL,
-            printing   TEXT    NOT NULL,
-            condition  TEXT    NOT NULL,
-            date       TEXT    NOT NULL,
-            market     REAL,
-            low        REAL,
-            low_ship   REAL,
-            PRIMARY KEY (game, product_id, printing, condition, date)
-        );
-        CREATE INDEX IF NOT EXISTS idx_cond_pid ON condition_history(game, product_id);
-    """)
+    condition_store.init(conn)        # change-only since 2026-11-29, see condition_store.py
     conn.commit()
 
 
@@ -523,9 +511,7 @@ def import_file(path, game, day, pc, csvdb, dry_run, force):
          len(base_rows), len(labeled_rows), len(cond_rows), len(unmatched), now))
     pc.execute("COMMIT")
     csvdb.execute("BEGIN")
-    csvdb.executemany(
-        "INSERT OR REPLACE INTO condition_history VALUES (?,?,?,?,?,?,?,?)",
-        [(game, pid, pr, cond, day, m, lo, ls) for pid, pr, cond, m, lo, ls in cond_rows])
+    condition_store.write_night(csvdb, game, day, cond_rows)
     csvdb.execute("COMMIT")
     card_con = sqlite3.connect(db_path(game), timeout=60)
     cols = {r[1] for r in card_con.execute("PRAGMA table_info(cards)")}

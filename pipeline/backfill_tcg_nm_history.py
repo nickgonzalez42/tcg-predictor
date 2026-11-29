@@ -85,8 +85,8 @@ SALES_SCHEMA = """
         market_price      REAL,
         PRIMARY KEY (game, product_id, variant, condition, bucket_date)
     );
-    CREATE INDEX IF NOT EXISTS idx_tcgsales_game_pid
-        ON tcg_sales_history(game, product_id);
+    -- No (game, product_id) index: the primary key starts with those two
+    -- columns and serves the same lookups (the copy was 1.4 GB, 2026-11-29).
     -- One row per product per fetch: drives the value-first rotation in
     -- backfill_sales_volume.py (re-touch once older than its refresh window).
     CREATE TABLE IF NOT EXISTS tcg_sales_scan (
@@ -98,11 +98,28 @@ SALES_SCHEMA = """
 """
 
 
+NEAR_MINT = "Near Mint"
+
+
+def nothing_row(condition, values, week_is_marked):
+    """True for a bucket not worth a row: every figure zero or absent, a
+    condition other than Near Mint, and the week's Near Mint row present."""
+    return condition != NEAR_MINT and week_is_marked and not any(values)
+
+
 def record_sales(conn, game, pid, h):
     """Store every variant/condition bucket's sold counts from a price-history
     response (2026-10-14, user request: record TCGplayer sales volume). The
     endpoint hands back ~a year of buckets, so the first touch of a card IS
-    its backfill. Zero-sold weeks are kept: no-sales is signal, not noise."""
+    its backfill. Zero-sold weeks are kept: no-sales is signal, not noise.
+
+    One kind of bucket is not stored (2026-11-29): a week that holds nothing
+    at all (no copies, no orders, no sale prices, no market price) for a
+    condition other than Near Mint, when the Near Mint bucket of that
+    printing and week is there. The Near Mint row marks the week for every
+    reader (the model's volume signals count them, the card page lists
+    them); the others are only ever summed, and nothing adds nothing. A
+    fifth of the table was such rows."""
     rows = []
     for s in (h.get("result") or h.get("results") or []) if h else []:
         variant = s.get("variant") or s.get("printingType") or "Normal"
@@ -126,7 +143,10 @@ def record_sales(conn, game, pid, h):
             "SELECT variant, condition, bucket_date, quantity_sold, transaction_count, "
             "low_sale, high_sale, market_price FROM tcg_sales_history "
             "WHERE game=? AND product_id=?", (game, pid))}
-        fresh = [r for r in rows if have.get(r[2:5]) != list(r[5:])]
+        marked = {(r[2], r[4]) for r in rows if r[3] == NEAR_MINT} | {
+            (v, d) for v, c, d in have if c == NEAR_MINT}
+        fresh = [r for r in rows if have.get(r[2:5]) != list(r[5:])
+                 and not (r[2:5] not in have and nothing_row(r[3], r[5:], (r[2], r[4]) in marked))]
         if fresh:
             conn.executemany(
                 "INSERT OR REPLACE INTO tcg_sales_history VALUES (?,?,?,?,?,?,?,?,?,?)", fresh)

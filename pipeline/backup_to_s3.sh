@@ -33,10 +33,21 @@ echo "=== backup_to_s3 $D $(date '+%T') ==="
 tar -czf "$TMP/ml_csvs-$D.tar.gz" -C "$ONEPIECE/ml_data" \
   $(cd "$ONEPIECE/ml_data" && ls *.csv 2>/dev/null | tr '\n' ' ')
 $AWS s3 cp "$TMP/ml_csvs-$D.tar.gz" "$DEST/nightly/" --only-show-errors || exit 1
-# Seller Portal price exports (CSV nights, 2026-10-17): the night's archived
-# gz files — the raw price source, ~22 MB a night, same 30-day lifecycle.
-for f in $(find "$ONEPIECE/tcg_exports/archive" -name '*.csv.gz' -mtime -1 2>/dev/null); do
-  $AWS s3 cp "$f" "$DEST/nightly/csv/" --only-show-errors || echo "(csv archive upload failed: $f)"
+# Seller Portal price exports (CSV nights, 2026-10-17): the archived gz files,
+# the raw price source, ~23 MB a night. Since 2026-11-29 they are kept for
+# good under csv-archive/ (no expiry rule on that prefix) and stay on the Mac
+# for 30 days only: they were adding 0.7 GB a month here, and the copy under
+# nightly/csv/ expired after 30 days, so the Mac held the only old ones.
+# sync sends whatever the bucket lacks, tonight's files or a missed night's.
+CSV_ARCH="$ONEPIECE/tcg_exports/archive"
+$AWS s3 sync "$CSV_ARCH/" "$DEST/csv-archive/" --exclude '*' --include '*.csv.gz' \
+  --size-only --storage-class STANDARD_IA --only-show-errors || echo "(csv archive sync failed)"
+# A local file goes only once the bucket holds one of the same size.
+for f in $(find "$CSV_ARCH" -name '*.csv.gz' -mtime +30 2>/dev/null); do
+  want=$(stat -f %z "$f")
+  got=$($AWS s3api head-object --bucket cardstock-backups \
+        --key "pipeline/csv-archive/$(basename "$f")" --query ContentLength --output text 2>/dev/null)
+  if [ -n "$want" ] && [ "$got" = "$want" ]; then rm -f "$f"; else echo "(kept $f: not confirmed in S3)"; fi
 done
 
 # -v-12H: the run's nominal day (10 PM start crosses midnight)

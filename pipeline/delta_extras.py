@@ -9,12 +9,21 @@ tables stood still: on Thursday 2026-11-12 its newest daily Near Mint price
 was Monday's, card charts were missing the days since, a printing's "now"
 price was three days old and "copies sold each week" four.
 
-These tables are plain rowid tables and every writer uses INSERT OR REPLACE,
-so a new or re-written row always lands ABOVE the highest rowid the table had
-before. The server's copy is a byte copy of ours as of the last full push
-(same rowids), so the rows above the last shipped rowid are exactly what it is
-missing, whatever their dates. Deletions do not ride (hand review tools only);
-the next full push restores parity, as it does for everything else.
+What changed since the last ship is read off a cursor, one per table:
+
+  a rowid table      every writer uses INSERT OR REPLACE, so a new or
+                     re-written row always lands ABOVE the highest rowid the
+                     table had before; the mark is a rowid.
+  a WITHOUT ROWID    (the three big ones since 2026-11-29, when they were
+  table              rebuilt to store each row once) has no rowid. Two
+                     triggers note the key of every row inserted or updated
+                     in delta_log_<table>, numbered by an AUTOINCREMENT seq;
+                     the mark is a seq, and shipped entries are pruned.
+
+The server's copy is a byte copy of ours as of the last full push, so the
+rows past the last shipped mark are exactly what it is missing, whatever
+their dates. Deletions do not ride (hand review tools only); the next full
+push restores parity, as it does for everything else.
 
   stage      rows above the shipped marks -> ml_data/delta_extras.db
   apply-sql  the SQL the server runs against that file [its path there]
@@ -23,6 +32,8 @@ the next full push restores parity, as it does for everything else.
   mark-full  the full push landed: adopt the captured marks
   set        hand repair: set T=ROWID [T=ROWID ...]
   status     the marks and how far the local tables are past them
+  install    create the change log + triggers on any WITHOUT ROWID table
+             that lacks them (the rebuild does this; safe to repeat)
 
 push_data.sh drives all of it; a failure here never fails the push (the marks
 stay put, so the next night's file carries the same rows again).
@@ -60,9 +71,76 @@ def source():
     return sqlite3.connect(f"file:{os.path.normpath(PC_DB)}?mode=ro", uri=True, timeout=120)
 
 
+def log_of(t):
+    return f"delta_log_{t}"
+
+
+def has_log(conn, t):
+    return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                             (log_of(t),)).fetchone())
+
+
+def has_rowid(conn, t):
+    try:
+        conn.execute(f"SELECT rowid FROM {t} LIMIT 0")
+        return True
+    except sqlite3.OperationalError:
+        return False
+
+
+def key_cols(conn, t):
+    """The primary key's columns, in key order."""
+    return [r[1] for r in sorted((r for r in conn.execute(f"PRAGMA table_info({t})") if r[5]),
+                                 key=lambda r: r[5])]
+
+
+def install(conn, tables=TABLES):
+    """Change log + triggers for each WITHOUT ROWID table that lacks them.
+    -> the tables it set up."""
+    done = []
+    for t in tables:
+        if has_rowid(conn, t) or has_log(conn, t):
+            continue
+        keys = key_cols(conn, t)
+        cols, new = ", ".join(keys), ", ".join(f"NEW.{k}" for k in keys)
+        conn.executescript(f"""
+            CREATE TABLE {log_of(t)} (seq INTEGER PRIMARY KEY AUTOINCREMENT, {cols});
+            CREATE TRIGGER {log_of(t)}_ai AFTER INSERT ON {t}
+              BEGIN INSERT INTO {log_of(t)} ({cols}) VALUES ({new}); END;
+            CREATE TRIGGER {log_of(t)}_au AFTER UPDATE ON {t}
+              BEGIN INSERT INTO {log_of(t)} ({cols}) VALUES ({new}); END;""")
+        done.append(t)
+    conn.commit()
+    return done
+
+
+def high_mark(conn, t):
+    if has_log(conn, t):
+        # sqlite_sequence remembers the highest seq ever handed out, so the
+        # mark keeps climbing after shipped entries are pruned.
+        row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name=?", (log_of(t),)).fetchone()
+        return row[0] if row else 0
+    if not has_rowid(conn, t):
+        return None          # rebuilt without a change log: nothing to count from
+    return conn.execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {t}").fetchone()[0]
+
+
 def high_marks(conn):
-    return {t: conn.execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {t}").fetchone()[0]
-            for t in TABLES}
+    return {t: high_mark(conn, t) for t in TABLES}
+
+
+def prune(marks):
+    """Drop the change-log entries at or below the shipped marks. Best effort:
+    a miss only leaves entries the next prune takes."""
+    try:
+        conn = sqlite3.connect(os.path.normpath(PC_DB), timeout=120)
+        for t in TABLES:
+            if t in marks and has_log(conn, t):
+                conn.execute(f"DELETE FROM {log_of(t)} WHERE seq <= ?", (marks[t],))
+        conn.commit()
+        conn.close()
+    except sqlite3.Error as e:
+        print(f"delta extras: change log not pruned ({e}); the next ship prunes it")
 
 
 def read_state():
@@ -88,7 +166,7 @@ def stage():
     src = source()
     upto = high_marks(src)
     for t in TABLES:
-        if t not in marks or upto[t] < marks[t]:
+        if t not in marks or upto[t] is None or upto[t] < marks[t]:
             print(f"delta extras: {t} has no usable mark (table rebuilt?); waiting for a full push")
             return 4
     # The cap is spent in TABLES order, the daily prices first and the sales
@@ -103,7 +181,7 @@ def stage():
             ship.append(t)
             room -= behind
         else:
-            print(f"delta extras: {t} is {behind:,} rowids behind, more than is left of the "
+            print(f"delta extras: {t} is {behind:,} rows behind, more than is left of the "
                   f"{MAX_ROWS:,} cap; it waits for a full push")
     if not ship:
         return 4
@@ -113,14 +191,21 @@ def stage():
         cols = [r[1] for r in src.execute(f"PRAGMA table_info({t})")]
         out.execute(f"CREATE TABLE x_{t} ({', '.join(cols)})")
         ins = f"INSERT INTO x_{t} VALUES ({','.join('?' * len(cols))})"
-        sel = f"SELECT {', '.join(cols)} FROM {t} WHERE rowid > ? AND rowid <= ? ORDER BY rowid"
+        if has_log(src, t):
+            # A key logged twice in one read comes out once; across reads a
+            # repeat is harmless (the server's INSERT OR REPLACE is idempotent).
+            on = " AND ".join(f"l.{k} = t.{k}" for k in key_cols(src, t))
+            sel = (f"SELECT DISTINCT {', '.join('t.' + c for c in cols)} FROM {log_of(t)} l "
+                   f"JOIN {t} t ON {on} WHERE l.seq > ? AND l.seq <= ?")
+        else:
+            sel = f"SELECT {', '.join(cols)} FROM {t} WHERE rowid > ? AND rowid <= ? ORDER BY rowid"
         n = 0
         for a in range(marks[t], upto[t], READ_STEP):
             rows = src.execute(sel, (a, min(a + READ_STEP, upto[t]))).fetchall()
             out.executemany(ins, rows)
             n += len(rows)
         out.execute("INSERT INTO meta VALUES (?,?,?,?)", (t, marks[t], upto[t], n))
-        print(f"  {t}: {n:,} row(s) (rowid {marks[t]:,} -> {upto[t]:,})")
+        print(f"  {t}: {n:,} row(s) ({'change' if has_log(src, t) else 'rowid'} {marks[t]:,} -> {upto[t]:,})")
     out.commit()
     out.close()
     src.close()
@@ -134,6 +219,15 @@ def apply_sql(remote="/tmp/delta_extras.db"):
     print(f"ATTACH '{remote}' AS d;")
     print(".timeout 60000")
     print(f"PRAGMA cache_size = -{APPLY_CACHE_KB};")
+    # After a full push the server's file carries our change log and its
+    # triggers. Nothing ships onward from the server, so there they would
+    # only pile up entries; the next full push brings them back, and this
+    # drops them again. A no-op on a copy that never had them.
+    print("BEGIN IMMEDIATE;")
+    for t in TABLES:
+        print(f"DROP TRIGGER IF EXISTS {log_of(t)}_ai; DROP TRIGGER IF EXISTS {log_of(t)}_au; "
+              f"DROP TABLE IF EXISTS {log_of(t)};")
+    print("COMMIT;")
     for t, n in d.execute("SELECT tbl, n FROM meta ORDER BY rowid"):
         cols = ", ".join(r[1] for r in d.execute(f"PRAGMA table_info(x_{t})"))
         for a in range(0, n, APPLY_STEP):
@@ -150,6 +244,7 @@ def mark():
     d.close()
     write_state(marks, "delta")
     os.remove(EXTRAS_DB)  # shipped; ml_data rides other syncs, keep it lean
+    prune(marks)
     print(f"delta extras: marks -> {marks}")
     return 0
 
@@ -169,8 +264,12 @@ def mark_full():
         return 1
     with open(PENDING) as f:
         marks = json.load(f)
+    if any(v is None for v in marks.values()):
+        print("delta extras: a table has no cursor (run `delta_extras.py install`); marks not set")
+        return 1
     write_state(marks, "full")
     os.remove(PENDING)
+    prune(marks)
     print(f"delta extras: marks (full push) -> {marks}")
     return 0
 
@@ -193,18 +292,30 @@ def status():
         return 0
     with open(STATE) as f:
         st = json.load(f)
-    now = high_marks(source())
+    src = source()
+    now = high_marks(src)
     print(f"marks set {st['updated']} via {st['via']}")
     for t in TABLES:
-        print(f"  {t}: shipped to {st['marks'].get(t, 0):,}, local at {now[t]:,} "
-              f"(+{now[t] - st['marks'].get(t, 0):,})")
+        if now[t] is None:
+            print(f"  {t}: no cursor (WITHOUT ROWID and no change log; run install)")
+            continue
+        print(f"  {t} ({'change log' if has_log(src, t) else 'rowid'}): shipped to "
+              f"{st['marks'].get(t, 0):,}, local at {now[t]:,} (+{now[t] - st['marks'].get(t, 0):,})")
+    return 0
+
+
+def install_cmd():
+    conn = sqlite3.connect(os.path.normpath(PC_DB), timeout=120)
+    done = install(conn)
+    conn.close()
+    print(f"delta extras: change log set up on {', '.join(done) if done else 'nothing (all tables have a cursor)'}")
     return 0
 
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     run = {"stage": stage, "apply-sql": apply_sql, "mark": mark, "capture": capture,
-           "mark-full": mark_full, "status": status}.get(cmd)
+           "mark-full": mark_full, "status": status, "install": install_cmd}.get(cmd)
     if cmd == "set":
         sys.exit(set_marks(sys.argv[2:]))
     if cmd == "apply-sql":
