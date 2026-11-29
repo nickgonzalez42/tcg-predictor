@@ -351,6 +351,16 @@ main_stages() {
     else
       again=1
       echo "=== model block failed (exit $rc) — publishing the prices now, then one more try — $(date '+%F %T') ==="
+      # A model step that dies mid-write leaves predictions.db-journal behind,
+      # and push_data.sh refuses to run beside any journal: on 2026-11-28 the
+      # scorecard was killed (rc=137), both publish tries aborted on its
+      # journal, and the prices never reached the server. The block has
+      # exited, so nothing is writing: opening the file lets SQLite roll the
+      # half-written transaction back and remove the journal.
+      if [ "$DRY" != 1 ] && [ -e "$API_DATA/predictions.db-journal" ]; then
+        echo "(clearing the journal the failed model step left on predictions.db)"
+        sqlite3 "$API_DATA/predictions.db" 'SELECT COUNT(*) FROM sqlite_master' >/dev/null 2>&1 || true
+      fi
     fi
   else
     own_restart=1
