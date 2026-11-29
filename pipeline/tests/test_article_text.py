@@ -127,6 +127,45 @@ class SteadyPath(unittest.TestCase):
         self.assertTrue(ta.steady_path([("2025-01-01", 0.0), ("2025-02-01", 5.0)]))   # no price, no ratio
 
 
+class Guard(unittest.TestCase):
+    """The overreach guard, as it met the 2026-11-28 Pokemon report."""
+    SETS = ("Ranked by median move, two Celebration sets lead the pack: ME: 30th Celebration rose a median 6.4 "
+            "percent across 10 of 15 tracked cards, and its Classic Collection companion added 4.1 percent across "
+            "15 of 22. Every other set in this ranking fell. SV06: Twilight Masquerade dropped the hardest at a "
+            "median -3.2 percent, with SWSH04: Vivid Voltage close behind at -3.1 percent, and SV: Black Bolt, the "
+            "biggest list here at 88 cards, posted -3.0 percent with 65 of them falling. SV: Shrouded Fable and "
+            "SV: White Flare both posted a median -2.8 percent.")
+
+    def test_a_claim_fenced_to_the_articles_own_table_stands(self):
+        self.assertEqual(ae._guard_section(self.SETS, None), self.SETS)
+        self.assertEqual(ae._guard("Every other set on this list fell.", None),
+                         "Every other set on this list fell.")
+        self.assertEqual(ae._guard("Every other set in this ranking fell.", "the last five releases"),
+                         "Every other set in this ranking fell.")
+
+    def test_an_unfenced_claim_is_still_dropped_or_rewritten(self):
+        self.assertIsNone(ae._guard("Worse Than Every Earlier Set", None))
+        self.assertIsNone(ae._guard("It fell harder than every other set.", None))
+        self.assertEqual(ae._guard("It fell harder than every earlier set.", "the last five releases"),
+                         "It fell harder than the last five releases.")
+        self.assertIsNone(ae._guard("The steepest slide ever recorded.", "the last five releases"))
+
+    def test_a_section_loses_the_overreaching_sentence_not_the_paragraph(self):
+        loose = self.SETS.replace("Every other set in this ranking fell.", "It beat every other set.")
+        kept = ae._guard_section(loose, None)
+        self.assertNotIn("every other set", kept)
+        self.assertTrue(kept.startswith("Ranked by median move"))
+        self.assertTrue(kept.endswith("both posted a median -2.8 percent."))
+        self.assertEqual(len(loose.split()) - len(kept.split()), 5)
+
+    def test_a_section_that_is_mostly_overreach_still_drops(self):
+        self.assertIsNone(ae._guard_section("It beat every other set. A quiet week otherwise.", None))
+        self.assertIsNone(ae._guard_section(None, None))
+
+    def test_a_title_or_caption_is_one_claim_and_drops_whole(self):
+        self.assertIsNone(ae._guard("Stardust Trails Is Down 68.3 Percent, Worse Than Most", None))
+
+
 class Trim(unittest.TestCase):
     SALES = ("Near Mint copies move at a median of 2,726 a week across the group, from a quiet week of 2,073 up to "
              "a busy one of 5,491, and 549 of the 601 cards sold at all in the last eight weeks. The other 52 "

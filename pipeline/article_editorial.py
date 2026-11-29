@@ -324,7 +324,7 @@ def _write(kind, facts, sections, headline_names):
                 else:
                     print(f"article_editorial: section '{k}' ran {len(whole.split())} words against "
                           f"{cap} (+{over}), keeping templated text", file=sys.stderr)
-            text = _guard(_style(text, title), compared)
+            text = (_guard_section if field == "sections" else _guard)(_style(text, title), compared)
             if text:
                 out[k] = text
         return out
@@ -361,20 +361,63 @@ _SUPERLATIVE = re.compile(
 _MOST = re.compile(r"\b(?:better|worse|stronger|weaker|ahead of|behind|beat(?:s|ing)?|outperform(?:s|ing)?|trail(?:s|ing)?|lag(?:s|ging)?) (?:than )?most\b", re.I)
 
 
+# A claim fenced to what the article shows ("every other set in this ranking")
+# is about the table beside it, not about history, and the facts back it.
+_FENCED = re.compile(r"\s+(?:in|on) (?:this|that|the) (?:ranking|list|table|chart|board)\b", re.I)
+
+
+def _universal(text):
+    """The first universal claim about other sets that is not fenced to the
+    article's own table, or None."""
+    for m in _UNIVERSAL.finditer(text):
+        if not _FENCED.match(text, m.end()):
+            return m
+    return None
+
+
+def _flagged(text, compared):
+    """True when the guard drops this text outright (nothing to rewrite it to)."""
+    return bool((not compared and _MOST.search(text)) or _SUPERLATIVE.search(text)
+                or (not compared and _universal(text)))
+
+
+def _sentences(text):
+    out = []
+    for part in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if out and _ABBREV.search(out[-1]):
+            out[-1] += " " + part
+        else:
+            out.append(part)
+    return out
+
+
+def _guard_section(text, compared):
+    """A section makes several claims: the overreaching sentence is removed and
+    the rest stands. It falls to its templated line only when under KEEP_LEAST
+    of the limit would be left. (2026-11-28: one sentence, 'Every other set in
+    this ranking fell.', cost a Pokemon report its whole 95-word paragraph.)"""
+    if not text or not _flagged(text, compared):
+        return _guard(text, compared)
+    sents = _sentences(text)
+    out = " ".join(s for s in sents if not _flagged(s, compared))
+    if len(out.split()) < KEEP_LEAST * SECTION_LIMIT or _flagged(out, compared):
+        return _guard(text, compared)
+    for s in sents:
+        if _flagged(s, compared):
+            print(f"article_editorial: overreach sentence removed: {s[:90]!r}", file=sys.stderr)
+    return _guard(out, compared)
+
+
 def _guard(text, compared):
     if not text:
         return text
-    if not compared and _MOST.search(text):
+    if _flagged(text, compared):
         print(f"article_editorial: overreach dropped: {text[:90]!r}", file=sys.stderr)
         return None
-    if _SUPERLATIVE.search(text):
-        print(f"article_editorial: overreach dropped: {text[:90]!r}", file=sys.stderr)
-        return None
-    if _UNIVERSAL.search(text):
-        if not compared:
-            print(f"article_editorial: overreach dropped: {text[:90]!r}", file=sys.stderr)
-            return None
+    if _universal(text):
         def repl(m):
+            if _FENCED.match(m.string, m.end()):
+                return m.group(0)
             words = m.group(0).split()
             if len(words) > 1 and words[0][0].isupper() and words[1][0].isupper():
                 return " ".join(w if w == "the" else w[0].upper() + w[1:] for w in compared.split())   # a Title Case line
