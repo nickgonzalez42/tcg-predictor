@@ -346,22 +346,25 @@ letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:0 0
 .tcg-promo a{display:inline-block;max-width:100%;opacity:.85;transition:opacity .15s ease}
 .tcg-promo a:hover{opacity:1}
 .tcg-promo img{display:block;max-width:100%;width:728px;height:auto;border-radius:6px}
-@media (max-width:600px){.tcg-promo img{width:320px}}
+@media (max-width:600px){.tcg-promo img{width:300px}}
 """
 
 # ---- the TCGplayer banner ---------------------------------------------------
-# 2026-11-20, user: TCGplayer's Cyber Weekend creative on the articles, in a
-# low-key spot, off after 11/30. The same banner as the app's footer
-# (client/src/lib/promo.ts: change both together), under the closing block.
-# It is written hidden and shown by the page only before PROMO_UNTIL, so a
-# page rendered today drops it by itself when the sale ends.
+# The same banner as the app's footer (client/src/lib/promo.ts: change both
+# together), under the closing block of the report, article, set and guide
+# pages. 2026-11-30: TCGplayer's evergreen "TCGplayer Banner" creatives, the
+# 728x90 leaderboard and the 300x50 for phones; they took the place of the
+# Cyber Weekend banner (2026-11-20, user: a low-key spot, off after 11/30).
+# A creative for a sale sets "until" (an ISO time, UTC): the banner is then
+# written hidden and shown by the page only before that time, so a page
+# rendered today drops it by itself when the sale ends. None: no end date.
 PROMO = {
-    "id": "cw26",
-    "href": "https://partner.tcgplayer.com/c/7852100/4128197/21018",
-    "wide": "/promo/cw26-970x90.jpg",
-    "narrow": "/promo/cw26-320x50.jpg",
-    "alt": "TCGplayer Cyber Weekend: 10% store credit, November 27 to 30",
-    "until": "2026-12-01T04:00:00Z",      # the sale's end, 11/30 11 PM New York
+    "id": "tcg",
+    "href": "https://partner.tcgplayer.com/c/7852100/3086916/21018",
+    "wide": ("/promo/tcgplayer-728x90.jpg", 728, 90),       # the file is 1456 x 180
+    "narrow": ("/promo/tcgplayer-300x50.jpg", 300, 50),     # 600 x 100, phones
+    "alt": "Shop trading cards on TCGplayer",
+    "until": None,
 }
 
 
@@ -370,23 +373,27 @@ def promo_html(site=SITE, now=None):
     from datetime import datetime, timezone
     if not PROMO or not PROMO.get("href"):
         return ""
-    now = now or datetime.now(timezone.utc)
-    if now >= datetime.fromisoformat(PROMO["until"].replace("Z", "+00:00")):
-        return ""
+    until = PROMO.get("until")
+    if until:
+        now = now or datetime.now(timezone.utc)
+        if now >= datetime.fromisoformat(until.replace("Z", "+00:00")):
+            return ""
     ping = ("try{var q=new URLSearchParams({p:'/out/tcgplayer/promo-%s',f:location.pathname});"
             "fetch('/px?'+q.toString(),{method:'GET',keepalive:true,cache:'no-store'})"
             ".catch(function(){})}catch(e){}" % PROMO["id"])
+    (wide, ww, wh), (narrow, nw, nh) = PROMO["wide"], PROMO["narrow"]
+    show = ("\n<script>(function(){var e=document.getElementById('tcg-promo');"
+            "if(e&&Date.now()<Date.parse('%s'))e.hidden=false})();</script>" % until) if until else ""
     return f"""
-<aside class="tcg-promo" id="tcg-promo" aria-label="Advertisement" hidden>
+<aside class="tcg-promo" id="tcg-promo" aria-label="Advertisement"{' hidden' if until else ''}>
   <span class="tcg-promo__tag">Advertisement</span>
   <a href="{PROMO['href']}" target="_blank" rel="sponsored noopener" title="TCGplayer (affiliate link; CardStock may earn a commission)" onclick="{ping}">
     <picture>
-      <source media="(max-width: 600px)" srcset="{site}{PROMO['narrow']}" width="320" height="50">
-      <img src="{site}{PROMO['wide']}" width="970" height="90" loading="lazy" decoding="async" alt="{PROMO['alt']}">
+      <source media="(max-width: 600px)" srcset="{site}{narrow}" width="{nw}" height="{nh}">
+      <img src="{site}{wide}" width="{ww}" height="{wh}" loading="lazy" decoding="async" alt="{PROMO['alt']}">
     </picture>
   </a>
-</aside>
-<script>(function(){{var e=document.getElementById('tcg-promo');if(e&&Date.now()<Date.parse('{PROMO['until']}'))e.hidden=false}})();</script>"""
+</aside>{show}"""
 
 
 def cta_html(site=SITE):

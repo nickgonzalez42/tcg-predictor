@@ -2,7 +2,7 @@ import { PROMO, promoLive } from "../../../lib/promo";
 import { trackPromoClick } from "../../../lib/pageview";
 
 // The site's one TCGplayer banner (see lib/promo.ts). Renders nothing once
-// the promotion has ended.
+// a banner with an end date has passed it.
 export default function TcgPromo() {
     if (!promoLive()) return null;
     return (
@@ -13,9 +13,10 @@ export default function TcgPromo() {
                 onClick={() => trackPromoClick(PROMO.id)}
                 onAuxClick={e => { if (e.button === 1) trackPromoClick(PROMO.id); }}>
                 <picture>
-                    <source media="(max-width: 600px)" srcSet={PROMO.narrow} width={320} height={50} />
-                    <img src={PROMO.wide} width={970} height={90} loading="lazy" decoding="async"
-                        alt={PROMO.alt} />
+                    <source media="(max-width: 600px)" srcSet={PROMO.narrow.src}
+                        width={PROMO.narrow.width} height={PROMO.narrow.height} />
+                    <img src={PROMO.wide.src} width={PROMO.wide.width} height={PROMO.wide.height}
+                        loading="lazy" decoding="async" alt={PROMO.alt} />
                 </picture>
             </a>
         </aside>
