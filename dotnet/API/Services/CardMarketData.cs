@@ -155,6 +155,23 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
         if (ids.Count == 0) return [];
         var tier = GradeTiers.PriceTier(grade);
 
+        // A whole game's ids (the catalog sorted or ranged on a graded tier):
+        // the day's trend table already holds every series' newest price, in
+        // memory after its first read (2026-12-01). The loop below reads each
+        // card's entire history to find one row, which for Pokémon's PSA 10
+        // tier is a few million rows off the disk: 11 s on the server.
+        if (ids.Count > IdBatch)
+        {
+            var trends = await TierTrends(game, tier);
+            if (trends.Count > 0 && trends.Values.Any(r => r.Latest != null))
+            {
+                var fromTable = new Dictionary<int, double>(Math.Min(ids.Count, trends.Count));
+                foreach (var id in ids)
+                    if (trends.TryGetValue(id, out var row) && row.Latest is { } p) fromTable[id] = p;
+                return fromTable;
+            }
+        }
+
         var latest = new Dictionary<int, double>();
         foreach (var batch in Batches(ids))
         {
@@ -211,7 +228,8 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
     // anchor price. Mirrors one card_trends row.
     private sealed record TrendRow(
         double? Pct1w, double? Usd1w, double? Pct1m, double? Usd1m,
-        double? Pct6m, double? Usd6m, double? Pct1y, double? Usd1y)
+        double? Pct6m, double? Usd6m, double? Pct1y, double? Usd1y,
+        double? Latest = null)   // the series' newest price
     {
         public HistoryChange? For(string window) => window switch
         {
@@ -241,7 +259,8 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
             map = await predictions.CardTrends
                 .Where(t => t.Game == game && t.Grade == tier)
                 .Select(t => new { t.ProductId, Row = new TrendRow(
-                    t.Pct1w, t.Usd1w, t.Pct1m, t.Usd1m, t.Pct6m, t.Usd6m, t.Pct1y, t.Usd1y) })
+                    t.Pct1w, t.Usd1w, t.Pct1m, t.Usd1m, t.Pct6m, t.Usd6m, t.Pct1y, t.Usd1y,
+                    t.LatestPrice) })
                 .ToDictionaryAsync(x => x.ProductId, x => x.Row);
         }
         catch (SqliteException) { map = []; }     // predictions.db predates the table
@@ -275,7 +294,8 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
             var c6m = WindowChange(pts, cut["6m"], today);
             var c1y = WindowChange(pts, cut["1y"], today);
             map[curPid.Value] = new TrendRow(c1w?.Pct, c1w?.Usd, c1m?.Pct, c1m?.Usd,
-                                             c6m?.Pct, c6m?.Usd, c1y?.Pct, c1y?.Usd);
+                                             c6m?.Pct, c6m?.Usd, c1y?.Pct, c1y?.Usd,
+                                             pts[^1].Price);
         }
 
         var rows = priceCharting.History
