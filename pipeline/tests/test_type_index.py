@@ -119,5 +119,42 @@ class Title(unittest.TestCase):
         self.assertFalse(ta.yr_sign(None, 28.5))
 
 
+class Selling(unittest.TestCase):
+    """How often a group sells: the weeks counted end where the fetches make them final."""
+
+    def db(self, fetched):
+        import sqlite3
+        pc = sqlite3.connect(":memory:")
+        pc.execute("CREATE TABLE tcg_sales_scan (game, product_id, fetched_at)")
+        pc.execute("CREATE TABLE tcg_sales_history (game, product_id, variant, condition, bucket_date, quantity_sold)")
+        pids = list(range(1, 11))
+        pc.executemany("INSERT INTO tcg_sales_scan VALUES ('g', ?, ?)", [(p, fetched) for p in pids])
+        rows = []
+        for p in pids[:8]:                       # eight cards sell every week; 9 and 10 never
+            for wk in ("2026-11-09", "2026-11-16", "2026-11-23"):
+                rows.append(("g", p, "Normal", "Near Mint", wk, 2))
+        pc.executemany("INSERT INTO tcg_sales_history VALUES (?,?,?,?,?,?)", rows)
+        return pc, {p: {"price": 100.0 - p, "name": f"Card {p}"} for p in pids}
+
+    def test_fetched_this_week(self):
+        pc, members = self.db("2026-11-30T03:00:00+00:00")           # Monday, the article's own day
+        rec = ta.selling_record(pc, "g", members, date(2026, 11, 30))
+        self.assertEqual(rec["weeks"][-1], "2026-11-23")              # the week that ended Sunday
+        self.assertEqual(rec["per_week"][-1], 16)
+
+    def test_a_monday_article_fetched_on_sunday_steps_back_a_week(self):
+        pc, members = self.db("2026-11-29T08:48:00+00:00")           # Sunday: last week still running
+        rec = ta.selling_record(pc, "g", members, date(2026, 11, 30))
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec["weeks"][-1], "2026-11-16")              # the last week the fetch saw whole
+        self.assertEqual(rec["per_week"][-1], 16)
+        self.assertEqual(len(rec["weeks"]), ta.SELL_WEEKS)
+        self.assertEqual(sorted(rec["quiet"]), [9, 10])               # never sold: asking prices
+
+    def test_older_fetches_still_give_nothing(self):
+        pc, members = self.db("2026-11-20T08:48:00+00:00")
+        self.assertIsNone(ta.selling_record(pc, "g", members, date(2026, 11, 30)))
+
+
 if __name__ == "__main__":
     unittest.main()

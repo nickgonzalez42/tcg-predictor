@@ -306,8 +306,6 @@ def selling_record(pc, game, members, today):
     were fetched after the last complete week closed count; None under
     SELL_MIN_COVER of the group."""
     pids = list(members)
-    week_open = ga.monday_of(today)
-    weeks = [(week_open - timedelta(days=7 * k)).isoformat() for k in range(SELL_WEEKS, 0, -1)]
     marks = ",".join("?" * len(pids))
     try:
         scans = dict(pc.execute(
@@ -319,9 +317,22 @@ def selling_record(pc, game, members, today):
     except sqlite3.OperationalError as e:
         print(f"type_articles: read failed ({e}); that part is left out", flush=True)
         return None
-    fresh = {pid for pid, f in scans.items() if f and f[:10] >= week_open.isoformat()}
-    if len(fresh) < max(TOP_N, SELL_MIN_COVER * len(pids)):
+    # The weeks counted end where the fetches make them final. Normally that
+    # is this week's Monday. An article dated on a Monday had its cards
+    # fetched the day before (the watch list is made a night ahead), when the
+    # week just ended was still running, so it never got this section: the
+    # 11-30 Digimon article called an asking price "the top prize" with
+    # nothing to say it had not sold since April. With too few fetches since
+    # this Monday the count steps back one week, to the weeks the fetches
+    # since the Monday before do cover, rather than saying nothing.
+    for back in (0, 1):
+        week_open = ga.monday_of(today) - timedelta(days=7 * back)
+        fresh = {pid for pid, f in scans.items() if f and f[:10] >= week_open.isoformat()}
+        if len(fresh) >= max(TOP_N, SELL_MIN_COVER * len(pids)):
+            break
+    else:
         return None
+    weeks = [(week_open - timedelta(days=7 * k)).isoformat() for k in range(SELL_WEEKS, 0, -1)]
     per_week = {w: 0.0 for w in weeks}
     copies = {pid: 0.0 for pid in fresh}
     last = {}
