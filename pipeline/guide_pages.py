@@ -29,7 +29,7 @@ import sys
 from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from static_nav import nav_html, nav_css, cta_html, promo_html, CTA_CSS, NAV_JS
+from static_nav import nav_html, nav_css, cta_html, promo_html, CTA_CSS, NAV_JS, FONT_LINKS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "guides_src")
@@ -154,6 +154,7 @@ def page(slug, meta, body, others):
 <meta property="og:image" content="{SITE}/og-image.png?v=3">
 <meta name="twitter:card" content="summary_large_image">
 {chr(10).join(ld(b) for b in blocks)}
+{FONT_LINKS}
 <style>{CSS}</style>
 <style>{nav_css()}{CTA_CSS}</style>
 </head>
@@ -214,6 +215,7 @@ def index_page(items):
 <meta property="og:image" content="{SITE}/og-image.png?v=3">
 <meta name="twitter:card" content="summary_large_image">
 {chr(10).join(ld(b) for b in blocks)}
+{FONT_LINKS}
 <style>{CSS}</style>
 <style>{nav_css()}{CTA_CSS}</style>
 </head>

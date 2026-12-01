@@ -30,6 +30,7 @@ Same sources and the same prose contract as game_articles.py, which plans
 and stores these (kind 'type', focus = the type key).
 """
 
+import bisect
 import collections
 import re
 import sqlite3
@@ -42,6 +43,7 @@ from game_articles import (
     GAMES, CARD_TYPES, CDN, MOVERS_N, PICKS_N, MIN_BASE, r1, prune, esc, money, pct,
     line_chart, card_link, game_moves, move_stats,
 )
+from market_report import phone_twin, day_label
 from article_editorial import write_type_article
 
 MONTH_TOL = 31            # a monthly reading may be interpolated across two months
@@ -105,25 +107,125 @@ def month_grid(first, today):
     return out
 
 
-def chained_index(paths, grid):
-    """% vs the first drawable month, per grid date: each step is the median
-    of the per-card ratios over the cards priced on both months, so a card
-    joins the index the month after it is first priced and never moves it by
-    arriving. None before the first step with STEP_MIN_CARDS cards."""
-    at = {pid: [ga.price_on(s, d, MONTH_TOL) for d in grid] for pid, s in paths.items()}
+def monthly_prices(paths, grid):
+    """{pid: [price on each grid date or None]}: ga.price_on's rule (exact,
+    else interpolated between neighbours no more than 2 * MONTH_TOL days
+    apart, else held up to MONTH_TOL days) found by bisection, since the
+    comparison group is every card that was ever dear enough and price_on
+    walks the whole series for each date."""
+    out = {}
+    for pid, series in paths.items():
+        if not series:
+            continue
+        days = [d for d, _p in series]
+        row = []
+        for day in grid:
+            k = bisect.bisect_right(days, day) - 1
+            if k < 0:
+                row.append(None)
+                continue
+            d0, p0 = series[k]
+            if d0 == day:
+                row.append(p0)
+                continue
+            gap = (date.fromisoformat(day) - date.fromisoformat(d0)).days
+            if k + 1 < len(series):
+                d1, p1 = series[k + 1]
+                span = (date.fromisoformat(d1) - date.fromisoformat(d0)).days
+                if span <= 2 * MONTH_TOL:
+                    row.append(p0 + (p1 - p0) * gap / span)
+                    continue
+            row.append(p0 if gap <= MONTH_TOL else None)
+        out[pid] = row
+    return out
+
+
+def chain(at, grid, floor=None, counts=None):
+    """% vs the first drawable month, per grid date, from monthly_prices().
+    Each step is the GEOMETRIC MEAN of the per-card ratios over the cards
+    priced on both months, so a card joins the index the month after it is
+    first priced and never moves it by arriving. None before the first step
+    with STEP_MIN_CARDS cards.
+
+    The step was the median ratio until 2026-12-01. Two faults, both
+    measured on real groups that day. (1) A quarter to a half of a group's
+    prices do not change in a given month (a market price only moves on a
+    sale), so the median sat on one of those and read exactly 1: Digimon's
+    other $20+ cards showed +0.0% over 3 months, 6 months, a year and since
+    the start, while the 206 of them priced a year earlier were down 5.0%
+    at the median and 12.8% on average. (2) Chained medians do not add up
+    even without ties: over a fixed basket of 44 Gundam cards the chained
+    median said -13.0% for a year in which the median card rose 5.6%. The
+    geometric mean is the one step that chains exactly (over a fixed basket
+    it equals the geometric mean of the cards' whole-period changes), and a
+    card whose price did not move counts as no move rather than deciding
+    the answer.
+
+    With `floor`, a card counts in a step only when its price at the START
+    of that step was at or above the floor. That is the comparison group
+    ("the game's other cards at $20 and up"): picked by what a card cost at
+    the time, never by what it costs today. Picking by today's price keeps
+    the cards that climbed over the floor and drops the ones that fell
+    under it, which flattered the group (Gundam's other $20+ cards: +8.1%
+    for the year as published, -18.6% for the cards that were $20+ at the
+    time, same step rule).
+
+    counts, when given, is filled with the number of cards in each step."""
     out, level = [None] * len(grid), None
+    if counts is not None:
+        counts[:] = [0] * len(grid)
     for i in range(1, len(grid)):
-        ratios = [v[i] / v[i - 1] for v in at.values() if v[i] and v[i - 1]]
+        ratios = [v[i] / v[i - 1] for v in at.values()
+                  if v[i] and v[i - 1] and (floor is None or v[i - 1] >= floor)]
         ratios = [r for r in ratios if 1 / STEP_MAX_RATIO <= r <= STEP_MAX_RATIO]
+        if counts is not None:
+            counts[i] = len(ratios)
         if len(ratios) < STEP_MIN_CARDS:
             if level is not None:
                 out[i] = (level - 1) * 100       # a thin month holds the level
             continue
         if level is None:
             level, out[i - 1] = 1.0, 0.0
-        level *= statistics.median(ratios)
+        level *= statistics.geometric_mean(ratios)
         out[i] = (level - 1) * 100
     return out
+
+
+def chained_index(paths, grid, floor=None):
+    """chain() over price paths {pid: [(date, price)]}."""
+    return chain(monthly_prices(paths, grid), grid, floor)
+
+
+def ever_at(pc, game, floor):
+    """Ids whose ungraded price was at or above `floor` on any day we hold,
+    any printing: the candidates for the comparison group. A superset is
+    fine; chain() decides month by month from the base printing's path."""
+    ids = set()
+    try:
+        for sql in ("SELECT DISTINCT product_id FROM price_history_unified "
+                    "WHERE game=? AND grade='ungraded' AND price>=?",
+                    "SELECT DISTINCT product_id FROM tcg_nm_history WHERE game=? AND price>=?"):
+            ids.update(r[0] for r in pc.execute(sql, (game, floor)))
+    except sqlite3.OperationalError as e:
+        print(f"type_articles: read failed ({e}); that part is left out", flush=True)
+        return set()
+    return ids
+
+
+OTHERS_CHUNK = 2000       # cards read at a time for the comparison group (the paths are not kept)
+
+
+def comparison_index(pc, game, cat, members, floor, grid):
+    """(index, cards in the latest step) for the game's other cards that
+    were at `floor` or more going into each month."""
+    was = ever_at(pc, game, floor)
+    pids = [pid for pid in cat if pid not in members and pid in was]
+    at = {}
+    for k in range(0, len(pids), OTHERS_CHUNK):
+        at.update(monthly_prices(ga.blended_paths(pc, game, pids[k:k + OTHERS_CHUNK]), grid))
+    counts = []
+    index = chain(at, grid, floor, counts)
+    return index, next((n for n in reversed(counts) if n), 0)
 
 
 def back(grid, index, today, months):
@@ -159,6 +261,24 @@ def hero_line(grid, index, today):
         base = past[-1]
         pts = [(g, ((100 + v) / (100 + base[1]) - 1) * 100) for g, v in pts if g >= base[0]]
     return pts
+
+
+def yr_sign(idx, year_median):
+    """True when the index's past year and the median card with a year of
+    prices point opposite ways."""
+    yr = idx.get("past_year_pct") if idx else None
+    return yr is not None and year_median is not None and yr * year_median < 0
+
+
+_PRICIER = re.compile(r"\b(?:Pricier|Pricey|Priciest|Costlier|Dearer|(?:More |Most )?Expensive|High[- ]Priced) Cards\b")
+
+
+def name_comparison(headline, floor):
+    """The comparison group is the game's other cards above a price floor,
+    not cards that cost more than this type: seven of the first seventeen
+    titles called it "Pricier Cards" or "Expensive Cards". The title names
+    it as the table does."""
+    return _PRICIER.sub(f"Other ${floor:,.0f}+ Cards", headline) if headline else headline
 
 
 def month_label(iso):
@@ -239,8 +359,9 @@ def collect_type(pc, pred, game, cat, tkey, synth, window, young, today, attrs=N
     prices = sorted(c["price"] for c in members.values())
     median_price = statistics.median(prices)
     floor = next(f for m, f in COMPARE_FLOORS if median_price >= m)
-    others = {pid: c for pid, c in cat.items() if pid not in members and c["price"] >= floor}
-    other_index = chained_index(ga.blended_paths(pc, game, others), grid) if grid and len(others) >= 10 else []
+    other_index, others_n = comparison_index(pc, game, cat, members, floor, grid) if grid else ([], 0)
+    if others_n < 10:
+        other_index = []
     # The charts start where the group's index does, not at one card's first price.
     k = next((i for i, v in enumerate(index) if v is not None), 0)
     grid, index, other_index = grid[k:], index[k:], other_index[k:]
@@ -276,6 +397,10 @@ def collect_type(pc, pred, game, cat, tkey, synth, window, young, today, attrs=N
         # printing had changed from a $190 one to a $1,594 one in a step).
         if s and s[0][1] > 0 and (today - date.fromisoformat(s[0][0])).days >= 60 and steady_path(s):
             since[pid] = (c["price"] / s[0][1] - 1) * 100
+
+    # Cards first priced inside the past year: the index counts each from
+    # its second month on, the one-year figures above cannot.
+    newcomers = sum(1 for pid in members if (paths.get(pid) or [("",)])[0][0] > year_ago)
 
     releases = {}
     for pid, c in members.items():
@@ -324,7 +449,15 @@ def collect_type(pc, pred, game, cat, tkey, synth, window, young, today, attrs=N
     def old_enough(pid):
         s = paths.get(pid) or []
         return bool(s) and (today - date.fromisoformat(s[0][0])).days >= EXAMPLE_MIN_DAYS
-    roles = [("the dearest", top[0])]
+    # The card at the top of the price list is only "the dearest" when
+    # someone has paid that lately. With no Near Mint sale in QUIET_WEEKS its
+    # price is an asking price, so the example is the dearest card that has
+    # sold, and the asked one keeps its place in the list and the totals.
+    quiet = set(selling["quiet"]) if selling else set()
+    lead = next((p for p in top if p not in quiet and p in traded and old_enough(p)), None) \
+        if top[0] in quiet else None
+    roles = [("the dearest with a recent sale", lead)] if lead else \
+        [("the highest asking price" if top[0] in quiet else "the dearest", top[0])]
     if year:                      # steady cards only (see steady() above)
         up, down = max(year, key=year.get), min(year, key=year.get)
         if year[up] > 0:
@@ -348,8 +481,8 @@ def collect_type(pc, pred, game, cat, tkey, synth, window, young, today, attrs=N
         "game": game, "label": label, "type": tkey, "spec": spec, "members": members,
         "week": {"start": baseline, "end": latest}, "stats": move_stats(moves), "by_pid": by_pid,
         "paths": paths, "grid": grid, "index": index, "other_index": other_index,
-        "others": len(others), "other_floor": floor,
-        "year": year, "since": since, "waves": waves, "curve": curve, "top": top[:TOP_N],
+        "others": others_n, "other_floor": floor,
+        "year": year, "since": since, "newcomers": newcomers, "waves": waves, "curve": curve, "top": top[:TOP_N],
         "examples": examples, "model_calls": model, "calls": calls, "picks": picks,
         "medians": ga.set_forecast_medians(pred, game, cat, set(members)),
         "record": ga.record_for(pred, game), "selling": selling,
@@ -386,12 +519,21 @@ TYPE_SECTIONS = [
 
 
 def history_chart(path, price, calls, name):
+    """The chart for a desktop and, in a template, for a phone (phone_twin)."""
+    return phone_twin(_history_chart(path, price, calls, name),
+                      _history_chart(path, price, calls, name, narrow=True))
+
+
+def _history_chart(path, price, calls, name, narrow=False):
     """One card's whole priced history by date, in dollars, then the model's
     1M, 6M and 1Y calls as hollow dots on a dotted line at equal distances
     (the set article's comparison chart with dates for ages and no
-    comparables)."""
-    W, H, PL, PR, PT, PB = 560, 200, 50, 30, 30, 34
-    HF = 0.62
+    comparables). `narrow` is the phone drawing: a 360-unit canvas with 11
+    and 12 unit type; the three calls' dollar figures go in one line under
+    the axis, since three figures 40 units apart run together on the dots."""
+    W, H, PL, PR, PT, PB = (360, 232, 56, 14, 36, 50) if narrow else (560, 200, 50, 30, 30, 34)
+    HF = 0.58 if narrow else 0.62
+    TF, NF = (11, 12) if narrow else (10, 11)       # tick and figure type
     span = W - PL - PR
     hx = PL + HF * span
     slot = {h: PL + span * (HF + (1 - HF) * (k + 1) / 3) for k, (h, _d) in enumerate(ga.COMP_HORIZONS)}
@@ -420,15 +562,15 @@ def history_chart(path, price, calls, name):
         out.append(f"<line x1='{PL}' y1='{Y(v):.1f}' x2='{W - PR}' y2='{Y(v):.1f}' "
                    f"stroke='var(--border, #2e3a52)' opacity='0.55'/>"
                    f"<text class='report-compare-tick' x='{PL - 6}' y='{Y(v) + 3.5:.1f}' text-anchor='end' "
-                   f"font-size='10' fill='{muted}'>${v:,.0f}</text>")
+                   f"font-size='{TF}' fill='{muted}'>${v:,.0f}</text>")
     out.append(f"<line x1='{hx:.1f}' y1='{PT - 8}' x2='{hx:.1f}' y2='{H - PB}' stroke='{muted}' opacity='0.45'/>")
-    out.append(f"<text class='report-compare-tick' x='{PL}' y='{H - PB + 16}' font-size='10' fill='{muted}'>{d0.strftime('%b %Y')}</text>")
-    out.append(f"<text class='report-compare-tick' x='{hx:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='10' fill='{muted}'>today</text>")
+    out.append(f"<text class='report-compare-tick' x='{PL}' y='{H - PB + 16}' font-size='{TF}' fill='{muted}'>{d0.strftime('%b %Y')}</text>")
+    out.append(f"<text class='report-compare-tick' x='{hx:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='{TF}' fill='{muted}'>today</text>")
     for (h, _d), lab in zip(ga.COMP_HORIZONS, ("+1M", "+6M", "+1Y")):
         if calls.get(h) is None:      # no "+1Y" under an empty slot (games with no one-year model)
             continue
-        out.append(f"<text class='report-compare-tick' x='{slot[h]:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='10' fill='{muted}'>{lab}</text>")
-    out.append(f"<text class='report-compare-tick' x='{W - PR:.1f}' y='{PT - 12}' text-anchor='end' font-size='10' "
+        out.append(f"<text class='report-compare-tick' x='{slot[h]:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='{TF}' fill='{muted}'>{lab}</text>")
+    out.append(f"<text class='report-compare-tick' x='{W - PR:.1f}' y='{PT - 12}' text-anchor='end' font-size='{TF}' "
                f"fill='{muted}'>{'dotted = model forecast' if fc else 'no model call for this card yet'}</text>")
     out.append(f"<polyline points='{' '.join(f'{X(f):.1f},{Y(p):.1f}' for f, p in hist)}' fill='none' "
                "stroke='#ffcb05' stroke-width='2.2'/>")
@@ -438,12 +580,17 @@ def history_chart(path, price, calls, name):
                    "stroke='#ffcb05' stroke-width='2' stroke-dasharray='2 5' stroke-linecap='round'/>")
     out.append(f"<circle cx='{hx:.1f}' cy='{Y(price):.1f}' r='3.5' fill='#ffcb05'/>")
     out.append(f"<text class='report-compare-num' x='{hx - 6:.1f}' y='{max(PT - 2, Y(price) - 9):.1f}' text-anchor='end' "
-               f"font-size='11' font-weight='600' fill='var(--text, #e8edf5)'>{dollars(price)}</text>")
+               f"font-size='{NF}' font-weight='600' fill='var(--text, #e8edf5)'>{dollars(price)}</text>")
     for h, v in fc:
         y = Y(v)
-        out.append(f"<circle cx='{slot[h]:.1f}' cy='{y:.1f}' r='3.5' fill='var(--panel, #141c2e)' stroke='#ffcb05' stroke-width='2'/>"
-                   f"<text class='report-compare-num' x='{slot[h]:.1f}' y='{max(PT - 2, y - 11):.1f}' text-anchor='middle' "
-                   f"font-size='11' font-weight='600' fill='var(--text, #e8edf5)'>{dollars(v)}</text>")
+        out.append(f"<circle cx='{slot[h]:.1f}' cy='{y:.1f}' r='3.5' fill='var(--panel, #141c2e)' stroke='#ffcb05' stroke-width='2'/>")
+        if not narrow:
+            out.append(f"<text class='report-compare-num' x='{slot[h]:.1f}' y='{max(PT - 2, y - 11):.1f}' text-anchor='middle' "
+                       f"font-size='{NF}' font-weight='600' fill='var(--text, #e8edf5)'>{dollars(v)}</text>")
+    if narrow and fc:
+        named = {"1m": "1M", "6m": "6M", "12m": "1Y"}
+        out.append(f"<text class='report-compare-num' x='{PL}' y='{H - 8}' font-size='{NF}' font-weight='600' "
+                   f"fill='var(--text, #e8edf5)'>{esc(' · '.join(f'{named.get(h, h)} {dollars(v)}' for h, v in fc))}</text>")
     out.append("</svg>")
     return "".join(out)
 
@@ -459,7 +606,7 @@ def card_picker(game, spec, members, year, mc, sell, first):
     def detail(pid):
         c = members[pid]
         calls = mc.get(pid, {})
-        facts = [("Set", esc(c["set"] or "")), ("Released", esc(c["release"] or ""))]
+        facts = [("Set", esc(c["set"] or "")), ("Released", esc(day_label(c["release"])))]
         if pid in year:
             facts.append(("Past year", f"<span class='report-{'up' if year[pid] >= 0 else 'down'}'>{pct(year[pid])}</span>"))
         for h, lab in (("6m", "Model, 6 months"), ("12m", "Model, 1 year")):
@@ -510,6 +657,20 @@ def build_type_article(d, today, no_prose=False):
     rose = sum(1 for v in year.values() if v > 0.5)
     fell = sum(1 for v in year.values() if v < -0.5)
     last_sale = sell["last"] if sell else {}
+    # A price with no Near Mint sale behind it in QUIET_WEEKS is what someone
+    # is asking, not what the card sells for (2026-12-01: Digimon's Omnimon
+    # (Rare Pull) led its article as "the $4,999.98 top prize"; its last Near
+    # Mint sale was in April, at about $1,220). Known only where the sales
+    # were fetched; every place a price is stated then says so.
+    asking = set(sell["quiet"]) if sell else set()
+    asked = sum(members[p]["price"] for p in asking)
+    sold_prices = [members[p]["price"] for p in (sell["copies"] if sell else {}) if p not in asking]
+    # The index and the cards with a year of prices can point opposite ways
+    # and both be right: the index also counts the cards first priced during
+    # the year, and a new card usually falls after release (the same article
+    # read "down 12.3 percent over the past year" beside "ten rose and three
+    # fell, a median gain of 28.5 percent" with no word on why).
+    year_median = statistics.median(year.values()) if year else None
 
     def sold_on(pid):
         w = last_sale.get(pid)
@@ -523,7 +684,10 @@ def build_type_article(d, today, no_prose=False):
                 "last_near_mint_sale_week_of": last_sale.get(pid) if sell else None,
                 "near_mint_copies_sold_in_26_weeks": round(sell["copies"].get(pid, 0)) if sell else None,
                 "model_call_1m_pct": mc.get(pid, {}).get("1m"), "model_call_6m_pct": mc.get(pid, {}).get("6m"),
-                "model_call_12m_pct": mc.get(pid, {}).get("12m"), "about": ab.get(pid), **extra}
+                "model_call_12m_pct": mc.get(pid, {}).get("12m"), "about": ab.get(pid),
+                "price_is_an_asking_price": (f"no Near Mint sale in {QUIET_WEEKS} weeks: this price is what is "
+                                             "being asked, not what the card last sold for")
+                if pid in asking else None, **extra}
 
     sections = [s for s in TYPE_SECTIONS
                 if not ((s[0] == "history" and not idx)
@@ -577,17 +741,35 @@ def build_type_article(d, today, no_prose=False):
         "totals": {"cards_priced": n, "sets": len({c["set"] for c in members.values()}),
                    "first_release": rels[0] if rels else None, "newest_release": rels[-1] if rels else None,
                    "median_price_usd": round(median_price, 2), "cheapest_usd": round(prices[0], 2),
-                   "dearest_usd": round(prices[-1], 2), "group_value_usd": round(total, 2),
+                   "dearest_usd": round(prices[-1], 2),
+                   "dearest_usd_is_an_asking_price": True if d["top"][0] in asking else None,
+                   "dearest_with_a_sale_in_8_weeks_usd": round(max(sold_prices), 2)
+                   if d["top"][0] in asking and sold_prices else None,
+                   "group_value_usd": round(total, 2),
+                   "group_value_usd_from_asking_prices": round(asked, 2) if total and asked / total >= 0.2 else None,
                    "biggest_release": {"set": big["set"], "cards": big["cards"]} if big else None},
         "dearest": [card_facts(pid) for pid in d["top"]],
-        "index": ({**idx, "basis": ("each month's step is the median move of the cards priced in both months, so a "
-                                    "newly released card joins the month after it is first priced; index_now, peak "
-                                    "and trough are against the first month; past_year, past_six_months and "
-                                    "past_three_months are the change from that long ago to today"),
-                   "comparison": ({"group": compared, "cards": d["others"], **other} if other else None)}
+        "index": ({**idx, "basis": ("each month's step is the average move of the cards priced in both months (a "
+                                    "geometric mean: a card that doubles and a card that halves cancel, and a card "
+                                    "whose price did not change counts as no change), so a newly released card "
+                                    "joins the month after it is first priced; index_now, peak and trough are "
+                                    "against the first month; past_year, past_six_months and past_three_months "
+                                    "are the change from that long ago to today"),
+                   "comparison": ({"group": compared, "cards": d["others"],
+                                   "basis": (f"the same index over {label}'s other cards, each month counting the "
+                                             f"cards that were at ${d['other_floor']:,.0f} or more going into that "
+                                             "month, whatever they cost today; 'cards' is how many stood in the "
+                                             "latest month"), **other} if other else None)}
                   if idx else None),
         "past_year": ({"cards_with_a_year_of_prices": len(year), "rose": rose, "fell": fell,
-                       "median_pct": r1(statistics.median(year.values()))} if year else None),
+                       "median_pct": r1(year_median),
+                       "cards_first_priced_within_the_year": d["newcomers"] or None,
+                       "note": ((f"index.past_year_pct and these counts measure different cards: the index also "
+                                 f"counts the {d['newcomers']} cards first priced during the year, each from its "
+                                 "second month on, and these counts cover only the cards priced a full year. If "
+                                 "you cite both, say so in a clause; never set them side by side as if one "
+                                 "contradicted the other")
+                                if d["newcomers"] and yr_sign(idx, year_median) else None)} if year else None),
         "age_curve": ({"basis": (f"each card against its own first price within {ANCHOR_MAX_DAYS} days of its set's "
                                  "release; cards we only began pricing later are left out, so the older sets are "
                                  "thin here; 'cards' says how many stand behind each point"),
@@ -613,7 +795,7 @@ def build_type_article(d, today, no_prose=False):
             f"{money(median_price)}."
             + (f" As a group they are {pct(yr)} against a year ago." if yr is not None else
                f" As a group they are {pct(since_pct)} since {began}." if since_pct is not None else ""))
-    written = prose.get("headline")
+    written = name_comparison(prose.get("headline"), d["other_floor"]) if other else prose.get("headline")
     if written and not (carries(written, figure.get("value_pct")) if "value_pct" in figure
                         else carries(written, figure["value_usd"], money_figure=True)):
         print(f"type_articles: headline without the picture's figure, ours stands: {written!r}", file=sys.stderr)
@@ -651,7 +833,9 @@ def build_type_article(d, today, no_prose=False):
                      + "</tbody></table>")
         txt = (f"Since {month_label(d['grid'][0])} the group's index stands at {pct(idx['index_now_pct'])}"
                + (f", and {pct(yr)} against a year ago" if yr is not None else "") + "."
-               + (f" Of the {len(year)} cards with a year of prices, {rose} are up and {fell} are down." if year else ""))
+               + (f" Of the {len(year)} cards with a year of prices, {rose} are up and {fell} are down." if year else "")
+               + (f" The index also counts the {d['newcomers']} cards first priced during the year."
+                  if year and d["newcomers"] and yr_sign(idx, year_median) else ""))
         body.append(ga.section(prose, "history", "The Whole History", txt, chart + table,
                                f"{plural} against {compared}, month by month."))
 
@@ -677,7 +861,7 @@ def build_type_article(d, today, no_prose=False):
         pid = e["pid"]
         c = members[pid]
         meta = " · ".join(filter(None, [
-            money(c["price"]),
+            money(c["price"]) + (" asked" if pid in asking else ""),
             f"{pct(year[pid])} in a year" if pid in year else None,
             (f"last sold {sold_on(pid)}" if sold_on(pid) else "no sale on record") if sell else None]))
         rows.append(f"<div class='report-compare-row report-compare-row--solo'>"
@@ -687,13 +871,15 @@ def build_type_article(d, today, no_prose=False):
                     f"<span class='report-compare-meta'>{esc(meta)}</span></a>"
                     f"<div class='report-compare-like'><span class='report-compare-label'>"
                     f"{esc(e['role'][0].upper() + e['role'][1:])} · {esc(c['set'] or '')}"
-                    f"{' · released ' + esc(c['release']) if c['release'] else ''}</span></div>"
+                    f"{' · released ' + esc(day_label(c['release'])) if c['release'] else ''}</span></div>"
                     f"{history_chart(d['paths'].get(pid) or [], c['price'], mc.get(pid, {}), c['name'])}</div>")
     if rows:
         e0 = members[d["examples"][0]["pid"]]
         body.append(ga.section(
             prose, "examples", "A Few Cards That Tell the Story",
-            f"{e0['name']} is {d['examples'][0]['role']} at {money(e0['price'])}.",
+            (f"{e0['name']} carries the highest price, {money(e0['price'])}, an asking price: it has had no "
+             f"Near Mint sale in {QUIET_WEEKS} weeks." if d["examples"][0]["pid"] in asking else
+             f"{e0['name']} is {d['examples'][0]['role']} at {money(e0['price'])}."),
             f"<div class='report-compare'>{''.join(rows)}</div>",
             "Each card's whole priced history, then the model's one-month, six-month and one-year calls."))
 

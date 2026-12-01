@@ -189,7 +189,14 @@ KIND_DESC = {
              "the past year, a change since a named month, or a median price); the picture above the "
              "article shows that same figure, so no other number goes in the headline. what_it_is is "
              "our own one-line description of the kind of card, not a measurement: use it to say what "
-             "the card is, and take every count and date from totals and per_set"),
+             "the card is, and take every count and date from totals and per_set. index.comparison is "
+             "the game's OTHER cards above a price floor (its 'group' and 'basis' say exactly which): "
+             "name it that way, in the headline too (\"Other $20+ Cards\"), never as \"pricier\", "
+             "\"expensive\" or \"more expensive\" cards, since it is not a group that costs more than "
+             "this type. A card or total flagged as an asking price (price_is_an_asking_price, "
+             "dearest_usd_is_an_asking_price, group_value_usd_from_asking_prices) has had no recent sale: "
+             "wherever you state that price, call it an asking price, never what the card is worth or "
+             "sells for, and never \"the top prize\". When past_year carries a note, follow it"),
 }
 
 

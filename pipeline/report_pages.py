@@ -30,7 +30,7 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _paths import DATA_DIR as BASE
 from static_nav import (nav_html, nav_css, cta_html, next_css, promo_html, first_game_js,
-                        CTA_CSS, NAV_JS)
+                        CTA_CSS, NAV_JS, FONT_LINKS)
 
 from _paths import PRED_DB
 DEFAULT_OUT = os.path.join(BASE, "..", "tcg-predictor", "static-content", "reports")
@@ -67,6 +67,12 @@ padding-left:10px}
 .report-table th{text-align:left;color:var(--text-muted);font-weight:600;font-size:13px}
 .report-table th,.report-table td{padding:6px 10px 6px 0;border-bottom:1px solid var(--border)}
 .report-chart{display:block;margin:20px 0}
+/* Each chart is drawn twice (market_report.phone_twin, 2026-12-01): the wide
+   drawing, and a narrow one whose type lands near 11 px on a phone. */
+.report-narrow{display:none}
+@media (max-width:640px){svg.report-chart--wide{display:none}.report-narrow{display:block}
+.report-narrow .report-chart,.report-narrow .report-compare-chart{width:100%}
+.report-compare-row .report-narrow{grid-column:1/-1}}
 .report-hero-svg{display:block;width:100%;height:auto;border-radius:12px;margin:0 0 18px;
 border:1px solid var(--border)}
 /* Hero interactivity: the pointed-at card lifts out of the fan, the rest
@@ -123,13 +129,19 @@ padding:14px;border:1px solid var(--border);border-radius:12px;background:rgba(2
 .report-picker-name{min-width:0;line-height:1.3}
 .report-picker-price,.report-picker-move{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85em;color:var(--text-muted);text-align:right}
 .report-picker-move{min-width:4.5em}
-.report-picker-view{order:2;display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-content:start}
-.report-picker-view img{display:block;width:150px;aspect-ratio:5/7;object-fit:cover;border-radius:6%/4.3%;border:1px solid var(--border)}
-.report-picker-title{display:block;font-weight:600;line-height:1.3}
-.report-picker-big{display:block;margin:6px 0 2px;font-size:1.6em;font-weight:700;color:#ffcb05}
-.report-picker-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;margin:8px 0 12px;font-size:.9em}
+/* The picked card (2026-12-01): its art with the name and price beside it,
+   then the facts across the panel's whole width. The facts used to share the
+   narrow column beside the art, where "World Convergence" ran 21 px past the
+   panel's border and a date broke in two. */
+.report-picker-view{order:2;display:grid;grid-template-columns:120px minmax(0,1fr);column-gap:16px;align-content:start}
+.report-picker-view img{grid-row:1 / span 2;display:block;width:120px;aspect-ratio:5/7;object-fit:cover;border-radius:6%/4.3%;border:1px solid var(--border)}
+.report-picker-info{display:contents}
+.report-picker-title{display:block;align-self:end;font-weight:600;line-height:1.3;overflow-wrap:break-word;min-width:0}
+.report-picker-big{display:block;align-self:start;margin:6px 0 2px;font-size:1.6em;font-weight:700;color:#ffcb05}
+.report-picker-facts{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:14px 0 12px;font-size:.9em}
+.report-picker-facts span{min-width:0;overflow-wrap:break-word}
 .report-picker-key{color:var(--text-muted)}
-.report-picker-open{display:inline-block;padding:7px 14px;border:1px solid #ffcb05;border-radius:999px;color:#ffcb05;font-weight:600;text-decoration:none;white-space:nowrap}
+.report-picker-open{grid-column:1/-1;justify-self:start;display:inline-block;padding:7px 14px;border:1px solid #ffcb05;border-radius:999px;color:#ffcb05;font-weight:600;text-decoration:none;white-space:nowrap}
 @media (max-width:760px){.report-picker{grid-template-columns:minmax(0,1fr)}.report-picker-view{order:-1;grid-template-columns:104px minmax(0,1fr)}.report-picker-view img{width:104px}.report-picker-list{max-height:320px}}
 @media (min-width:641px){.report-compare-row--solo .report-compare-card{grid-row:1 / span 2}.report-compare-row--solo .report-compare-chart{grid-column:2;margin-top:0}}
 .report-compare-card,.report-compare-peer{display:flex;flex-direction:column;gap:4px;color:var(--text);text-decoration:none}
@@ -418,9 +430,18 @@ def after_opening(body_html, block):
             depth += -1 if close else 1
 
 
+def narrow_charts(body_html):
+    """Each chart's phone drawing out of its <template> and into a <div> the
+    stylesheet can show (market_report.phone_twin). The stored body keeps the
+    template, which the app's sanitizer reads as nothing."""
+    return (body_html.replace("<template class='report-narrow'>", "<div class='report-narrow'>")
+            .replace("</template>", "</div>"))
+
+
 def page(slug, title, published_at, summary, body_html, thumb_url=None, hero_svg=None,
          base="reports", section=None, lead_html="", end_html="", game=None):
     t, s = html.escape(title), html.escape(summary)
+    body_html = narrow_charts(body_html)
     # Article type (2026-10-29): it tags the page for crawlers and share
     # cards, but no longer prints above the headline. The headline is
     # descriptive now and the /reports filter carries the type.
@@ -525,6 +546,7 @@ def page(slug, title, published_at, summary, body_html, thumb_url=None, hero_svg
 <script type="application/ld+json">{schema}</script>
 <script type="application/ld+json">{crumbs}</script>
 {ADS}
+{FONT_LINKS}
 <style>{CSS}</style>
 <style>{nav_style}{CTA_CSS}{next_style}</style>
 </head>

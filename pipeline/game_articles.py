@@ -94,7 +94,7 @@ from market_report import (                               # noqa: E402
     PC_DB, PRED_DB, MIN_BASE, MAX_WEEK_RATIO, YOUNG_DAYS, DIM_LABELS,
     week_window, synth_series, young_series, game_moves, card_attrs,
     find_trends, pick_trends, trend_phrase, live_accuracy,
-    line_chart, esc, card_link, money, pct, short_label,
+    line_chart, esc, card_link, money, pct, short_label, phone_twin, day_label,
 )
 from article_editorial import write_set_article, write_game_article, write_recent_article   # noqa: E402
 
@@ -955,7 +955,7 @@ def sales_block(prose, vol, game, label, scope):
               for i, (n, ys) in enumerate(vol.get("top_lines", [])[:SALES_LINES])]
     chart = line_chart(vol["weeks"], series, title=f"{label}: Near Mint copies sold per week",
                        yfmt=lambda v: f"{v:,.0f}") if series and vol.get("weeks") else ""
-    table = [f"<table class='report-table'><thead><tr><th>Card</th><th>Copies, week of {vol['week']}</th>"
+    table = [f"<table class='report-table'><thead><tr><th>Card</th><th>Copies, week of {day_label(vol['week'])}</th>"
              "<th>Week before</th><th>Price</th></tr></thead><tbody>"]
     for pid, n, u, p, pr in top:
         table.append(f"<tr><td>{card_link(game, pid, n)}</td><td>{u:,.0f}</td><td>{p:,.0f}</td>"
@@ -963,13 +963,13 @@ def sales_block(prose, vol, game, label, scope):
     table.append("</tbody></table>")
     chg = vol["change_pct"]
     txt = (f"Across the {vol['covered']} of {vol['of']} {scope} with final sales data, "
-           f"{vol['units_last']:,.0f} Near Mint copies sold in the week of {vol['week']}"
+           f"{vol['units_last']:,.0f} Near Mint copies sold in the week of {day_label(vol['week'])}"
            + (", their first week with sales." if vol["units_prev"] == 0 else
               f", against {vol['units_prev']:,.0f} the week before" + (f" ({chg:+.0f} percent)." if chg is not None else ".")))
     if top:
         txt += f" {top[0][1]} sold the most, {top[0][2]:,.0f} copies."
     return section(prose, "sales", "What Actually Sold", txt, chart + "".join(table),
-                   f"Copies sold per week by the top sellers, Near Mint, all printings; the table is the week of {vol['week']}.")
+                   f"Copies sold per week by the top sellers, Near Mint, all printings; the table is the week of {day_label(vol['week'])}.")
 
 
 # ---------------------------------------------------------------------------
@@ -1122,6 +1122,12 @@ def thin(path, n=6):
 
 
 def compare_chart(entry, age, price, calls):
+    """The chart for a desktop and, in a template, for a phone."""
+    return phone_twin(_compare_chart(entry, age, price, calls),
+                      _compare_chart(entry, age, price, calls, narrow=True))
+
+
+def _compare_chart(entry, age, price, calls, narrow=False):
     """One full-width, quiet chart per chase card (2026-11-10, user):
     this card's own history from its release to today, then the model's
     1M, 6M and 1Y calls as dollar values, in yellow; each comparable in its own muted colour,
@@ -1129,8 +1135,12 @@ def compare_chart(entry, age, price, calls):
     at today's age. A comparable younger than a horizon stops short of it.
     Forecast points are hollow on a dotted line; the gridlines sit at regular
     percent steps. The history is compressed into the left part and the three horizons
-    sit at equal distances (the card chart's rule), so a year fits."""
-    W, H, PL, PR, PT, PB = 560, 200, 46, 40, 30, 34
+    sit at equal distances (the card chart's rule), so a year fits.
+    `narrow` is the phone drawing (market_report.phone_twin): a 360-unit
+    canvas, 11 and 12 unit type, "today" without its day count (the card's
+    own line above the chart carries it)."""
+    W, H, PL, PR, PT, PB = (360, 230, 44, 20, 36, 34) if narrow else (560, 200, 46, 40, 30, 34)
+    TF, NF = (11, 12) if narrow else (10, 11)       # tick and figure type
     HF = 0.26                                 # share of the plot the history takes
     span = W - PL - PR
     hx = PL + HF * span                       # today's x
@@ -1192,15 +1202,15 @@ def compare_chart(entry, age, price, calls):
         out.append(f"<line x1='{PL}' y1='{Y(v):.1f}' x2='{W - PR}' y2='{Y(v):.1f}' "
                    f"stroke='var(--border, #2e3a52)' opacity='{1 if v == 0 else 0.55}'/>"
                    f"<text class='report-compare-tick' x='{PL - 6}' y='{Y(v) + 3.5:.1f}' text-anchor='end' "
-                   f"font-size='10' fill='{muted}'>{f'{v:+d}%' if v else '0%'}</text>")
+                   f"font-size='{TF}' fill='{muted}'>{f'{v:+d}%' if v else '0%'}</text>")
     # Today's hairline and the x labels.
     out.append(f"<line x1='{hx:.1f}' y1='{PT - 8}' x2='{hx:.1f}' y2='{H - PB}' stroke='{muted}' opacity='0.45'/>")
-    out.append(f"<text class='report-compare-tick' x='{PL}' y='{H - PB + 16}' font-size='10' fill='{muted}'>release</text>")
-    out.append(f"<text class='report-compare-tick' x='{hx:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='10' fill='{muted}'>today · day {age}</text>")
+    out.append(f"<text class='report-compare-tick' x='{PL}' y='{H - PB + 16}' font-size='{TF}' fill='{muted}'>release</text>")
+    out.append(f"<text class='report-compare-tick' x='{hx:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='{TF}' fill='{muted}'>{'today' if narrow else f'today · day {age}'}</text>")
     for (h, _d), label in zip(COMP_HORIZONS, ("+1M", "+6M", "+1Y")):
-        out.append(f"<text class='report-compare-tick' x='{slot[h]:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='10' fill='{muted}'>{label}</text>")
+        out.append(f"<text class='report-compare-tick' x='{slot[h]:.1f}' y='{H - PB + 16}' text-anchor='middle' font-size='{TF}' fill='{muted}'>{label}</text>")
     # The forecast zone is named, and this card's line through it is dotted.
-    out.append(f"<text class='report-compare-tick' x='{W - PR:.1f}' y='{PT - 12}' text-anchor='end' font-size='10' "
+    out.append(f"<text class='report-compare-tick' x='{W - PR:.1f}' y='{PT - 12}' text-anchor='end' font-size='{TF}' "
                f"fill='{muted}'>{'dotted = model forecast' if fc else 'no model call for this card yet'}</text>")
     # The comparables, one muted colour each; dots where a horizon value exists.
     for tone, pts in peers:
@@ -1212,7 +1222,7 @@ def compare_chart(entry, age, price, calls):
                 out.append(f"<circle cx='{x:.1f}' cy='{Y(v):.1f}' r='2.8' fill='{col}'/>")
                 if v > CAP:
                     out.append(f"<text class='report-compare-tick' x='{x - 6:.1f}' y='{Y(v) + 4:.1f}' text-anchor='end' "
-                               f"font-size='10' fill='{col}'>{v:+.0f}%</text>")
+                               f"font-size='{TF}' fill='{col}'>{v:+.0f}%</text>")
     # This card: history solid, the calls lighter, dollar labels on the dots.
     out.append(f"<polyline points='{' '.join(f'{X(d):.1f},{Y(v):.1f}' for d, v in own_pct)}' fill='none' "
                "stroke='#ffcb05' stroke-width='2.2'/>")
@@ -1222,13 +1232,16 @@ def compare_chart(entry, age, price, calls):
                    "stroke='#ffcb05' stroke-width='2' stroke-dasharray='2 5' stroke-linecap='round'/>")
     out.append(f"<circle cx='{hx:.1f}' cy='{Y(0):.1f}' r='3.5' fill='#ffcb05'/>")
     dollars = lambda v: f"${v:,.0f}"
-    out.append(f"<text class='report-compare-num' x='{hx:.1f}' y='{PT - 12}' text-anchor='middle' font-size='11' "
+    out.append(f"<text class='report-compare-num' x='{hx:.1f}' y='{PT - 12}' text-anchor='middle' font-size='{NF}' "
                f"font-weight='600' fill='var(--text, #e8edf5)'>{dollars(price)}</text>")
     for h, v in fc:
         y = Y(v)
+        # on the narrow drawing the last figure would run off the right edge
+        last = narrow and h == COMP_HORIZONS[-1][0]
         out.append(f"<circle cx='{slot[h]:.1f}' cy='{y:.1f}' r='3.5' fill='var(--panel, #141c2e)' stroke='#ffcb05' stroke-width='2'/>"
-                   f"<text class='report-compare-num' x='{slot[h]:.1f}' y='{max(PT - 2, y - 11):.1f}' text-anchor='middle' "
-                   f"font-size='11' font-weight='600' fill='var(--text, #e8edf5)'>{dollars(price * (1 + v / 100))}</text>")
+                   f"<text class='report-compare-num' x='{W - 1 if last else slot[h]:.1f}' y='{max(PT - 2, y - 11):.1f}' "
+                   f"text-anchor='{'end' if last else 'middle'}' "
+                   f"font-size='{NF}' font-weight='600' fill='var(--text, #e8edf5)'>{dollars(price * (1 + v / 100))}</text>")
     out.append("</svg>")
     return "".join(out)
 
@@ -1328,7 +1341,7 @@ def hero_and_thumb(kind, game, title, today, stats, cards, line, focus=None, hea
 
 
 def window_line(w):
-    return f" Price window: {w['start']} to {w['end']}, ungraded market prices."
+    return f" Price window: {day_label(w['start'])} to {day_label(w['end'])}, ungraded market prices."
 
 
 # Which incarnation of a character a card is (2026-11-07, user: "mix in some
@@ -1731,13 +1744,13 @@ def build_set_article(d, today, no_prose=False):
                            xfmt=lambda s: f"Day {s}")
         table = [f"<table class='report-table'><thead><tr><th>Set</th><th>Released</th><th>Priced from</th>"
                  f"<th>At day {A}</th><th>Next month</th><th>Now</th></tr></thead><tbody>",
-                 f"<tr><td><strong>{esc(set_name)}</strong></td><td>{esc(d['release'] or '')}</td>"
+                 f"<tr><td><strong>{esc(set_name)}</strong></td><td>{esc(day_label(d['release']))}</td>"
                  f"<td>day {d['path'][0][0] if d['path'] else '–'}</td>"
                  f"<td>{pct(own_at) if own_at is not None else '–'}</td><td>–</td>"
                  f"<td>{pct(own_at) if own_at is not None else '–'} (day {A})</td></tr>"]
         for r in cmp_rows[:PEER_MAX + 3]:
             nxt = r.get("next_1m_pct")
-            table.append(f"<tr><td>{esc(r['set'])}</td><td>{esc(r['released'])}</td><td>day {r['priced_from_day']}</td>"
+            table.append(f"<tr><td>{esc(r['set'])}</td><td>{esc(day_label(r['released']))}</td><td>day {r['priced_from_day']}</td>"
                          f"<td>{pct(r['index_at_age_pct'])}</td><td>{pct(nxt) if nxt is not None else '–'}</td>"
                          f"<td>{pct(r['index_now_pct'])} (day {r['age_now_days']})</td></tr>")
         table.append("</tbody></table>")
@@ -2019,7 +2032,7 @@ def build_recent_article(d, today, no_prose=False):
     for p in d["products"][:12]:
         link = (f"<a href='/catalog?game={game}&amp;sets={quote(p['product'], safe='')}'>{esc(p['product'])}</a>"
                 if "," not in p["product"] else esc(p["product"]))
-        table.append(f"<tr><td>{link}</td><td>{esc(p['released'])}</td><td>{p['cards_priced']}</td>"
+        table.append(f"<tr><td>{link}</td><td>{esc(day_label(p['released']))}</td><td>{p['cards_priced']}</td>"
                      f"<td>{money(p['median_price_usd'])}</td><td>{p['tracked']}</td>"
                      f"<td>{pct(p['median_move_pct']) if p['median_move_pct'] is not None else '–'}</td></tr>")
     table.append("</tbody></table>")

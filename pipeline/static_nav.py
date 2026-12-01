@@ -81,6 +81,20 @@ LINKS = [("catalog", "CATALOG"), ("sets", "SETS"), ("reports", "REPORTS"),
          ("articles", "ARTICLES"), ("about", "ABOUT")]
 
 
+# The two faces the nav and the report pictures name (--display, --mono, the
+# hero's font-family), loaded the way client/index.html loads them: without
+# blocking the first paint, each declared display=swap. The static pages
+# named both and loaded neither until 2026-12-01, so the nav drew in Impact
+# where a desktop had it and in a wide sans everywhere else, and a phone drew
+# the hero's headline a third wider than it was laid out for, over the cards.
+FONT_HREF = ("https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@900"
+             "&family=IBM+Plex+Mono:wght@400;600&display=swap")
+FONT_LINKS = (
+    '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
+    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+    f'<link rel="stylesheet" media="print" onload="this.media=\'all\';this.onload=null" href="{FONT_HREF}">\n'
+    f'<noscript><link rel="stylesheet" href="{FONT_HREF}"></noscript>')
+
 _NAV_CSS = None
 
 

@@ -32,7 +32,7 @@ from _paths import DATA_DIR as BASE
 from _paths import API_CARDS
 from games import GAMES
 from static_nav import (nav_html, nav_css, cta_html, promo_html, first_game_js,
-                        CTA_CSS, NAV_JS)
+                        CTA_CSS, NAV_JS, FONT_LINKS)
 
 API_DATA = os.path.normpath(API_CARDS)
 PRED_DB = os.path.join(API_DATA, "predictions.db")
@@ -162,6 +162,7 @@ def page(path, title, desc, body, og_image=None, ld=None, game=None):
 <meta property="og:url" content="{SITE}{path}"><meta property="og:site_name" content="CardStock">
 {og_img}
 {ADS}
+{FONT_LINKS}
 <style>{CSS}</style>
 <style>{nav_css()}{CTA_CSS}</style></head>
 <body><div class="wrap">{nav_html(active="sets")}{body}{cta_html()}{promo_html()}{FOOT}</div>{PX}

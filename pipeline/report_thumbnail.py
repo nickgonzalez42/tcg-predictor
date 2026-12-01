@@ -388,9 +388,19 @@ def render_svg(kind, headline, published, stats=(), cards=(), spark=(), label=No
         lines = _wrap(measure, headline.upper(), _font(DISPLAY, size), 640, 3)
         if not lines[-1].endswith("…") or size == 44:
             break
+    # Each line carries the width it was measured at (2026-12-01). The lines
+    # are wrapped to 640 px in Impact's metrics; a reader whose browser has
+    # neither Big Shoulders Display nor Impact (every phone, and the app,
+    # whose sanitizer dropped the quoted font-family) drew them in a sans a
+    # third wider, straight over the card art. textLength makes any font fit
+    # the measured width: Impact unchanged, Big Shoulders 2 to 5% wider than
+    # it draws by itself, a wide fallback squeezed instead of overflowing.
+    head_font = _font(DISPLAY, size)
     for line in lines:
+        width = int(round(measure.textlength(line, font=head_font)))
         out.append(f'<text x="64" y="{y}" font-family="{SVG_FONT}" font-weight="900" '
-                   f'font-size="{size}" fill="#e8ecf4" stroke="#0a0e18" '
+                   f'font-size="{size}" textLength="{width}" lengthAdjust="spacingAndGlyphs" '
+                   f'fill="#e8ecf4" stroke="#0a0e18" '
                    f'stroke-width="5" stroke-linejoin="round" paint-order="stroke">'
                    f'{_esc(line)}</text>')
         y += step
@@ -465,11 +475,14 @@ def render_svg(kind, headline, published, stats=(), cards=(), spark=(), label=No
     x = 64
     for value, slabel, tone in shown[:3]:
         colour = "#3fd98a" if tone == "up" else "#ff7a7a" if tone == "down" else "#ffcb05"
+        # The same guard on the stat figures: each column's width is set
+        # from Impact's metrics, so a wider font ran one figure into the next.
+        value_w = measure.textlength(str(value), font=_font(DISPLAY, 46))
         out.append(f'<text x="{x:.0f}" y="{H - 96}" font-family="{SVG_FONT}" '
-                   f'font-weight="900" font-size="46" fill="{colour}">{_esc(value)}</text>')
+                   f'font-weight="900" font-size="46" textLength="{int(round(value_w))}" '
+                   f'lengthAdjust="spacingAndGlyphs" fill="{colour}">{_esc(value)}</text>')
         out.append(f'<text x="{x:.0f}" y="{H - 64}" font-family="{SVG_MONO}" font-size="20" '
                    f'fill="#b2bcce">{_esc(str(slabel).upper())}</text>')
-        x += max(measure.textlength(str(value), font=_font(DISPLAY, 46)),
-                 measure.textlength(str(slabel).upper(), font=_font(MONO, 20))) + 56
+        x += max(value_w, measure.textlength(str(slabel).upper(), font=_font(MONO, 20))) + 56
     out.append("</svg>")
     return "".join(out)
