@@ -33,6 +33,21 @@ http://www.cardstock.guide {
 cardstock.guide {
 	encode gzip
 
+	# Security headers (2026-12-01); the site sent none. It is HTTPS only
+	# (plain http is redirected), so browsers are told to stay on it for a
+	# year. No includeSubDomains and no preload: nothing else lives under
+	# the name today, and those two are hard to take back. No other site may
+	# frame these pages, files are served as the type they say they are, and
+	# an outside site learns which site a click came from, never which page.
+	# No Content-Security-Policy yet: the ad and sign-in scripts would need a
+	# tested list first.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
 	# One address per page (2026-11-24): /catalog/onepiece/123/ used to answer
 	# 200 with the app shell, a second URL for the same page. The query
 	# string rides along (a utm tag on a shared link must survive).
