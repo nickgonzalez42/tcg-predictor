@@ -1032,6 +1032,30 @@ def group_lines(synth, groups, dates, min_n=2):
     return out
 
 
+def line_ends(rows, key, lines):
+    """Give each row the figure its line ends on in the chart beside the
+    table, as average_move_pct (2026-12-01). The chart draws a group's cards
+    averaged day by day and prints each line's close; the table ranked the
+    same groups by their MEDIAN move and showed nothing else, so the two sat
+    side by side with different numbers and sometimes a different order
+    (Pokemon, 11-28: the chart closed +5.8%, +4.3% and -3.8% where the table
+    read +6.4%, +4.1% and -3.1%, and each named a different set as the worst).
+    Both figures now stand in the table, each under its own name."""
+    ends = {label: next((v for v in reversed(ys) if v is not None), None) for label, ys in lines}
+    for row in rows:
+        row["average_move_pct"] = r1(ends.get(row[key]))
+
+
+def avg_cell(row):
+    v = row.get("average_move_pct")
+    return pct(v) if v is not None else "–"
+
+
+AVERAGE_NOTE = (" Each row carries two figures for the week: median_move_pct, the middle card's move, which the "
+                "table is ranked by, and average_move_pct, where the group's line ends on the chart (its cards "
+                "averaged). They can differ and can rank the groups differently: say which one you are citing")
+
+
 def lines_chart(dates, lines, title):
     series = [(short_label(label, 22), ys, PALETTE[i % len(PALETTE)])
               for i, (label, ys) in enumerate(lines[:LINES_MAX])]
@@ -1448,6 +1472,7 @@ def collect_set(pc, pred, game, cat, set_name, synth, window, young, today, skip
     rarity_lines = group_lines(synth, [
         (r["rarity"], [(game, pid) for pid, c in members.items() if (c["rarity"] or "Unlisted") == r["rarity"]])
         for r in rarities if r["tracked"] >= 2], dates)
+    line_ends(rarities, "rarity", rarity_lines)
     index_line = (dates, index_series(synth, [(game, pid) for pid in members], dates, min_n=5)) if dates else None
     return {
         "game": game, "label": label, "set": set_name, "set_slug": slugify(set_name),
@@ -1477,7 +1502,8 @@ SET_SECTIONS = [
     ("movers", "this week's biggest risers and fallers inside the set, and what the model expects of each over the "
                "next month (model_call_1m_pct) and six months (model_call_6m_pct)"),
     ("sales", "how many Near Mint copies of the set's cards actually sold in the last complete week against the week before, and which cards sold most"),
-    ("rarity", "what each rarity costs and how it moved this week (the chart draws each rarity's price index day by day)"),
+    ("rarity", "what each rarity costs and how it moved this week (the chart draws each rarity's price index day by day)."
+               + AVERAGE_NOTE),
     ("history", "the set's price index since its release day: the average move of its cards from the first day they were broadly priced after release"),
     ("peers", "how this set compares with the game's earlier sets at the same number of days since release (every line on the chart starts on its set's release day), and what those sets did over the month after that age"),
     ("ladder", "how the set's priced cards spread across price bands"),
@@ -1693,18 +1719,20 @@ def build_set_article(d, today, no_prose=False):
         chart = lines_chart(d["dates"], d.get("rarity_lines", []),
                             f"{short_label(set_name, 36)}: price index this week, by rarity")
         table = ["<table class='report-table'><thead><tr><th>Rarity</th><th>Priced</th>"
-                 "<th>Median price</th><th>Tracked</th><th>Median move</th></tr></thead><tbody>"]
+                 "<th>Median price</th><th>Tracked</th><th>Median move</th><th>Average move</th></tr></thead><tbody>"]
         for r in d["rarities"]:
             table.append(f"<tr><td>{esc(r['rarity'])}</td><td>{r['cards_priced']}</td>"
                          f"<td>{money(r['median_price_usd'])}</td><td>{r['tracked']}</td>"
-                         f"<td>{pct(r['median_move_pct']) if r['median_move_pct'] is not None else '–'}</td></tr>")
+                         f"<td>{pct(r['median_move_pct']) if r['median_move_pct'] is not None else '–'}</td>"
+                         f"<td>{avg_cell(r)}</td></tr>")
         table.append("</tbody></table>")
         pricey = d["rarities"][0] if d["rarities"] else None
         body.append(section(
             prose, "rarity", "Rarity Is a Tax Bracket",
             (f"{pricey['rarity']} is the priciest tier at a median {money(pricey['median_price_usd'])}."
              if pricey else "No rarity data for this set."),
-            chart + "".join(table), "Each rarity's cards averaged, day by day through the week; the table ranks them."))
+            chart + "".join(table), "Each rarity's cards averaged, day by day through the week; the table's "
+                                    "average move is where each line ends."))
 
     # What actually sold (2026-11-07)
     if vol and vol["enough"]:
@@ -1885,6 +1913,7 @@ def collect_recent(pc, pred, game, cat, anchor, pool, released, synth, window, y
     # two or more tracked cards, and the whole pool for the hero.
     product_lines = group_lines(synth, [(p["product"], prod[p["product"]]["keys"])
                                         for p in products if p["tracked"] >= 2], dates)
+    line_ends(products, "product", product_lines)
     index_line = (dates, index_series(synth, [(game, pid) for pid in pool], dates, min_n=5)) if dates else None
 
     calls, picks = forecast_bits(pred, game, cat, pids=set(pool), min_pick=MIN_BASE)
@@ -1908,7 +1937,8 @@ RECENT_SECTIONS = [
     ("chase", "the most valuable of these newer cards, with each one's price, the release it came from and its move this week"),
     ("movers", "this week's biggest risers and fallers among them"),
     ("sales", "how many Near Mint copies of these cards actually sold in the last complete week against the week before, and which sold most"),
-    ("products", "the releases they come from (promos, decks, side products, the set before the newest): how many priced cards each has, what they cost and how each moved this week (the chart draws each release's price index day by day)"),
+    ("products", "the releases they come from (promos, decks, side products, the set before the newest): how many priced cards each has, what they cost and how each moved this week (the chart draws each release's price index day by day)."
+                 + AVERAGE_NOTE),
     ("ladder", "how these cards spread across price bands"),
     ("outlook", "what the model's one-month calls say about them, and the model's own record on this game"),
 ]
@@ -2028,13 +2058,16 @@ def build_recent_article(d, today, no_prose=False):
     rows.sort(key=lambda r: -r[1])
     chart = lines_chart(d["dates"], d.get("product_lines", []), f"{label}: price index this week, by release")
     table = ["<table class='report-table'><thead><tr><th>Release</th><th>Out since</th><th>Priced</th>"
-             "<th>Median price</th><th>Tracked</th><th>Median move</th></tr></thead><tbody>"]
+             # One column for both moves: a seventh column made this table 13 px wider
+             # than a 390 px screen (the cell wraps at its spaces, a column cannot).
+             "<th>Median price</th><th>Tracked</th><th>Median · average move</th></tr></thead><tbody>"]
     for p in d["products"][:12]:
         link = (f"<a href='/catalog?game={game}&amp;sets={quote(p['product'], safe='')}'>{esc(p['product'])}</a>"
                 if "," not in p["product"] else esc(p["product"]))
         table.append(f"<tr><td>{link}</td><td>{esc(day_label(p['released']))}</td><td>{p['cards_priced']}</td>"
                      f"<td>{money(p['median_price_usd'])}</td><td>{p['tracked']}</td>"
-                     f"<td>{pct(p['median_move_pct']) if p['median_move_pct'] is not None else '–'}</td></tr>")
+                     f"<td>{pct(p['median_move_pct']) if p['median_move_pct'] is not None else '–'}"
+                     f" · {avg_cell(p)}</td></tr>")
     table.append("</tbody></table>")
     biggest = d["products"][0] if d["products"] else None
     pricey = max(d["products"], key=lambda p: p["median_price_usd"]) if d["products"] else None
@@ -2043,7 +2076,8 @@ def build_recent_article(d, today, no_prose=False):
         (f"{pricey['product']} is the priciest at a median {money(pricey['median_price_usd'])}."
          if pricey and pricey is not biggest else None)])) or "No releases to show."
     body.append(section(prose, "products", "Where They Came From", txt, chart + "".join(table),
-                        "Each release's cards averaged, day by day through the week; the table ranks them."))
+                        "Each release's cards averaged, day by day through the week; the table's average "
+                        "move is where each line ends."))
 
     # Ladder
     chart = band_line(d["ladder"], f"{label}: newer cards outside {short_label(anchor, 24)} by price band")
@@ -2118,6 +2152,8 @@ def collect_game(pc, pred, game, cat, synth, window, young, market_index, newest
     set_lines = group_lines(synth, [(s["set"], [(game, pid) for pid, c in cat.items() if c["set"] == s["set"]])
                                     for s in sets[:LINES_MAX]], dates, min_n=3)
 
+    line_ends(sets, "set", set_lines)
+
     if attrs is None:
         attrs = card_attrs(game)
     trends = pick_trends(find_trends(game, moves, attrs)) if moves else []
@@ -2141,7 +2177,8 @@ def collect_game(pc, pred, game, cat, synth, window, young, market_index, newest
 
 GAME_SECTIONS = [
     ("week", "how the whole game's week went: its drift against the first day of the window (and the all-games line beside it), how many cards rose and fell, the average moves"),
-    ("sets", "which sets moved, ranked by median move (the chart draws each set's price index day by day)"),
+    ("sets", "which sets moved, ranked by median move (the chart draws each set's price index day by day)."
+             + AVERAGE_NOTE),
     ("movers", "the game's biggest individual risers and fallers of the week"),
     ("trends", "the groups of cards that moved together this week: a set, a rarity, a character, a keyword"),
     ("ladder", "how the game's priced cards spread across price bands"),
@@ -2218,12 +2255,12 @@ def build_game_article(d, today, no_prose=False):
     rows.sort(key=lambda r: -r[1])
     chart = lines_chart(d["dates"], d.get("set_lines", []), f"{label}: price index this week, by set")
     table = ["<table class='report-table'><thead><tr><th>Set</th><th>Tracked</th><th>Up</th>"
-             "<th>Down</th><th>Median move</th></tr></thead><tbody>"]
+             "<th>Down</th><th>Median move</th><th>Average move</th></tr></thead><tbody>"]
     for s in d["sets"][:8]:
         link = (f"<a href='/catalog?game={game}&amp;sets={quote(s['set'], safe='')}'>{esc(s['set'])}</a>"
                 if "," not in s["set"] else esc(s["set"]))
         table.append(f"<tr><td>{link}</td><td>{s['tracked']}</td><td>{s['rose']}</td>"
-                     f"<td>{s['fell']}</td><td>{pct(s['median_move_pct'])}</td></tr>")
+                     f"<td>{s['fell']}</td><td>{pct(s['median_move_pct'])}</td><td>{avg_cell(s)}</td></tr>")
     table.append("</tbody></table>")
     lead = d["sets"][0] if d["sets"] else None
     body.append(section(
@@ -2231,7 +2268,8 @@ def build_game_article(d, today, no_prose=False):
         (f"{lead['set']} moved most, a median {pct(lead['median_move_pct'])} across {lead['tracked']} tracked cards."
          if lead else "No set had enough tracked cards to call this week."),
         chart + ("".join(table) if d["sets"] else ""),
-        "The sets that moved most, each one's cards averaged day by day; the table ranks them by median move."))
+        "The sets that moved most, each one's cards averaged day by day; the table ranks them by median "
+        "move and its average move is where each line ends."))
 
     # Movers
     tiles = [card_tile(game, m[0], m[1], f"<span class='report-up'>{pct(m[4])}</span> · {money(m[3])}{sold_tag(vc, m[0])}")

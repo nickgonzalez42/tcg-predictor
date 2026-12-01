@@ -114,5 +114,22 @@ class Hero(unittest.TestCase):
         self.assertEqual(svg.count('font-size="46" textLength="'), 2)
 
 
+
+class LineEnds(unittest.TestCase):
+    """The chart beside a table prints each line's close; the table now carries that figure."""
+
+    def test_rows_get_the_figure_their_line_ends_on(self):
+        rows = [{"set": "Vivid Voltage", "median_move_pct": -3.1}, {"set": "No Line", "median_move_pct": 1.0}]
+        ga.line_ends(rows, "set", [("Vivid Voltage", [0.0, -1.2, -3.84, None])])
+        self.assertEqual(rows[0]["average_move_pct"], -3.8)
+        self.assertEqual(ga.avg_cell(rows[0]), "-3.8%")
+        self.assertIsNone(rows[1]["average_move_pct"])
+        self.assertEqual(ga.avg_cell(rows[1]), "–")
+
+    def test_the_writer_is_told_there_are_two_figures(self):
+        for sections, key in ((ga.GAME_SECTIONS, "sets"), (ga.SET_SECTIONS, "rarity"), (ga.RECENT_SECTIONS, "products")):
+            self.assertIn("average_move_pct", dict(sections)[key])
+
+
 if __name__ == "__main__":
     unittest.main()
