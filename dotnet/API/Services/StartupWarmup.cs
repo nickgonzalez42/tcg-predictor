@@ -31,6 +31,10 @@ public class StartupWarmup(IServer server, IHostApplicationLifetime lifetime,
             $"/api/cards/filters?game={g}",                // catalog facets (cached per process)
             $"/api/cards?game={g}&pageSize=30",            // first catalog page (pulls pages into the OS cache)
             $"/api/cards?game={g}&pageSize=30&orderBy=histPct6mDesc",  // past-change sort: loads the game's trends (CardMarketData.TierTrends)
+            // The catalog's own default sort (2026-12-01): it reads the game's
+            // six-month forecasts, and the first visitor after a restart
+            // waited 14 s on Magic for them to come off the disk.
+            $"/api/cards?game={g}&pageSize=30&orderBy=chgUsd6Desc",
         }),
         // Each game's own home page (2026-11-14, the nav's game picker): its
         // ticker, tiles and hero. Last, so the all-games page and the catalog
