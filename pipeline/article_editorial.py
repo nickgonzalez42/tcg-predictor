@@ -107,6 +107,8 @@ spells it). Say "forecast" or "call", "checked", "window", "inside the range".
 "negative 16.9" and never the % sign; money is $1,594, never "1,594 dollars".
 - Never end a paragraph, the lede or the closer on a short tag line that \
 begins with "Still" ("Still undercard.", "Still falling."). End on the fact.
+- Write a date the way a reader would (June 1, 2026, or the week of June 1), \
+never as the pack stores it (2026-06-01).
 - "We" is CardStock; "the model" is our price forecaster, and it is allowed \
 to be wrong in print.\
 """
@@ -251,9 +253,24 @@ _SWAPS = (("graded", "checked"), ("cohorts", "groups"), ("cohort", "group"))
 _STILL = re.compile(r"(?:(?<=[.!?:;])\s+|^)Still(?: [A-Za-z'’-]+){1,3}\.(?=\s|$)")
 
 
+_ISO_DAY = re.compile(r"\b(20\d\d)-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
+
+
+def _reader_date(m):
+    """2026-06-01 -> June 1, 2026 (the facts pack stores dates the first way,
+    and "last sold 2026-06-01" reached a published paragraph, 2026-12-01)."""
+    import datetime
+    try:
+        d = datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return m.group(0)
+    return f"{d:%B} {d.day}, {d.year}"
+
+
 def _style(text, title=False):
     if not text:
         return text
+    text = _ISO_DAY.sub(_reader_date, text)
     text = re.sub(r"(\d)\s?%", r"\1 Percent" if title else r"\1 percent", text)
     text = re.sub(r"\b(\d[\d,]*(?:\.\d+)?) dollars\b", r"$\1", text, flags=re.I)
     text = re.sub(r"\bnegative (?=\d)", "-", text, flags=re.I)

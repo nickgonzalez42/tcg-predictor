@@ -95,6 +95,12 @@ class Dates(unittest.TestCase):
         self.assertEqual(mr.day_label(None), "")
         self.assertEqual(mr.day_label("soon"), "soon")
 
+    def test_written_text_never_carries_a_stored_date(self):
+        import article_editorial as ae
+        self.assertEqual(ae._style("Wing Gundam at $9,999.00, last sold 2026-06-01; it rose 3.2 percent."),
+                         "Wing Gundam at $9,999.00, last sold June 1, 2026; it rose 3.2 percent.")
+        self.assertEqual(ae._style("Card 2026-13-45 stays."), "Card 2026-13-45 stays.")      # not a date
+
     def test_window_line(self):
         self.assertEqual(ga.window_line({"start": "2026-11-20", "end": "2026-11-27"}),
                          " Price window: Nov 20, 2026 to Nov 27, 2026, ungraded market prices.")
