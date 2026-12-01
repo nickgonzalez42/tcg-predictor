@@ -1413,7 +1413,9 @@ def build_report(force=False, as_of=None):
 
     if live:
         model_body.append("<table class='report-table'>"
-                    "<thead><tr><th>Timeframe</th><th>Checked</th><th>Typical miss</th>"
+                    # "Window", not "Timeframe": the seven columns exactly fill a 390 px
+                    # screen, and two more letters pushed the page 14 px sideways.
+                    "<thead><tr><th>Window</th><th>Checked</th><th>Typical miss</th>"
                     "<th>Flat baseline</th>"
                     "<th>Bias</th><th>80% band</th><th>Direction</th></tr></thead><tbody>")
         for label, n_graded, mae, bias, hit, dir_n, dir_acc, flat in live:
