@@ -646,7 +646,7 @@ def prerelease_report(pred):
                "carry a predicted launch price built from nothing but what the "
                "card is. Those predictions live by the same rules as everything "
                "else on this page: each one is archived the day it's published, "
-               "graded against the card's first two months of real trading, and "
+               "checked against the card's first two months of real trading, and "
                "fed back into the next batch of estimates.</p>")
 
     if graded:
@@ -1413,7 +1413,7 @@ def build_report(force=False, as_of=None):
 
     if live:
         model_body.append("<table class='report-table'>"
-                    "<thead><tr><th>Horizon</th><th>Checked</th><th>Typical miss</th>"
+                    "<thead><tr><th>Timeframe</th><th>Checked</th><th>Typical miss</th>"
                     "<th>Flat baseline</th>"
                     "<th>Bias</th><th>80% band</th><th>Direction</th></tr></thead><tbody>")
         for label, n_graded, mae, bias, hit, dir_n, dir_acc, flat in live:
@@ -1464,7 +1464,7 @@ def build_report(force=False, as_of=None):
                 [(wk_label(wk), hit * 100, f"of {n_wk:,}")
                  for wk, n_wk, hit, _mae, _dn, _da in wow],
                 signed=False, color="var(--primary, #3d7dca)",
-                title="80% band coverage by week (80% is perfect calibration)"))
+                title="80% band coverage by week (80% is exactly on target)"))
 
         by_game = [r for r in live_accuracy(pred, "1m", 28, by_game=True) if r[0] in GAMES]
     else:
