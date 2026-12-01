@@ -30,7 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _paths import DATA_DIR as BASE
-from report_thumbnail import render_svg
+from report_thumbnail import render_svg, stat_faults
 
 from _paths import PRED_DB
 LEADING_HERO = re.compile(r'^\s*<svg class="report-hero-svg".*?</svg>', re.S)
@@ -48,6 +48,8 @@ def redraw(title, published_at, thumb):
     report (market_report.py) or the article (game_articles.hero_and_thumb)
     was written."""
     t = json.loads(thumb)
+    for fault in stat_faults(t.get("stats")):
+        print(f"  !! {title[:50]!r}: {fault}")
     return t, render_svg(t.get("kind", "market"), t.get("headline") or title, long_date(published_at),
                          stats=[tuple(x) for x in t.get("stats", [])],
                          cards=[tuple(x) for x in t.get("cards", [])],

@@ -131,5 +131,29 @@ class LineEnds(unittest.TestCase):
             self.assertIn("average_move_pct", dict(sections)[key])
 
 
+class HeroStats(unittest.TestCase):
+    """A picture's stats must be believable: one read "143215800% INSIDE THE RANGE" for a month."""
+
+    def test_the_fault_that_shipped(self):
+        from report_thumbnail import stat_faults
+        bad = [["3,836,970", "forecasts checked", None], ["143215800%", "inside the range", "up"],
+               ["±9.3%", "typical miss", None]]
+        faults = stat_faults(bad)
+        self.assertEqual(len(faults), 1)
+        self.assertIn("143215800% inside the range", faults[0])
+
+    def test_real_stats_pass(self):
+        from report_thumbnail import stat_faults
+        self.assertEqual(stat_faults([["11,036,966", "forecasts checked", None], ["80%", "inside the range", "up"],
+                                      ["64%", "direction right", "up"], ["±11.2%", "typical miss", None],
+                                      ["+252.0%", "past year", "up"], ["$85", "median price", None],
+                                      ["-36.3%", "since Sep 2025", "down"]]), [])
+
+    def test_empty_and_absurd(self):
+        from report_thumbnail import stat_faults
+        self.assertEqual(len(stat_faults([["", "priced cards", None], ["101%", "direction right", "up"],
+                                          ["+12000.0%", "past year", "up"]])), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

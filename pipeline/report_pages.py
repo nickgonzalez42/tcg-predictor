@@ -171,7 +171,10 @@ width:14px;height:0;border-top:2px solid var(--text-muted);vertical-align:middle
 @media (max-width:640px){.report-compare-row{grid-template-columns:72px minmax(0,1fr)}
 .report-compare-card img{width:72px}
 /* SVG text is in viewBox units, so phone widths need bigger numbers to read at the same size */
-.report-compare-tick{font-size:15px}.report-compare-num{font-size:16px}}
+.report-compare-tick{font-size:15px}.report-compare-num{font-size:16px}
+/* ...which is for the wide drawing an older article has alone. The phone drawing
+   (market_report.phone_twin) is laid out for the type it names: 11 and 12 units. */
+.report-narrow .report-compare-tick{font-size:11px}.report-narrow .report-compare-num{font-size:12px}}
 @media (max-width:480px){.report-table{font-size:12px}
 .report-table th,.report-table td{padding-right:5px}}
 footer.site{border-top:1px solid var(--border);margin-top:36px;padding-top:14px;

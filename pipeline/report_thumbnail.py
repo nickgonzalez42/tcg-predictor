@@ -315,6 +315,35 @@ def _esc(t):
             .replace(">", "&gt;").replace('"', "&quot;"))
 
 
+# Stats that are shares of something, by their label: never over 100%.
+SHARE_LABELS = ("inside the range", "direction right")
+
+
+def stat_faults(stats):
+    """What is wrong with a picture's stats, as sentences; [] when nothing.
+    The 10-30 model report's hero read "143215800% INSIDE THE RANGE" for a
+    month (a count, 1,432,158 calls, formatted as a share by that day's
+    code): an empty figure, a share outside 0 to 100%, or a percentage past
+    +/-1000% is a fault whatever wrote it."""
+    out = []
+    for st in stats or ():
+        value, label = str(st[0] if len(st) else "").strip(), str(st[1] if len(st) > 1 else "").strip()
+        if not value or not label:
+            out.append(f"an empty stat ({value!r}, {label!r})")
+            continue
+        if value.endswith("%"):
+            try:
+                v = float(value.rstrip("%").replace(",", "").lstrip("±+"))
+            except ValueError:
+                out.append(f"{value} {label}: not a number")
+                continue
+            if label.lower() in SHARE_LABELS and not 0 <= v <= 100:
+                out.append(f"{value} {label}: a share cannot be outside 0 to 100%")
+            elif abs(v) > 1000:
+                out.append(f"{value} {label}: not a believable percentage")
+    return out
+
+
 def _line_dates(first, last):
     """The line's two date labels: MM-DD inside one week or month, month and
     year when the line runs longer (a card type's year, 2026-11-14)."""

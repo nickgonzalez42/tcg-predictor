@@ -942,15 +942,18 @@ def _line_chart_narrow(dates, series, title=None, xfmt=None, yfmt=None, xticks=N
     vals = [v for _, ys, _ in series for v in ys if v is not None]
     if not vals:
         return ""
-    W, LX, RPAD, PLOT_H, PADB, ROW = NARROW_W, 52, 8, 168, 24, 17
+    W, RPAD, PLOT_H, PADB, ROW = NARROW_W, 8, 168, 24, 17
     title_svg, title_h = narrow_title(title)
     PADT = title_h + 8
     drawn = [(label, ys, color) for label, ys, color in series if any(v is not None for v in ys)]
     H = PADT + PLOT_H + PADB + ROW * len(drawn) + 2
-    plot_w = W - LX - RPAD
     lo, hi = min(vals + [0.0]), max(vals + [0.0])
     if hi - lo < 0.5:
         hi, lo = hi + 0.25, lo - 0.25
+    # The left gutter fits the longest y label ("30,476 cards" on a price-band
+    # chart is twice as long as "+12.3%"): 6.6 units a character at 11.
+    LX = min(max(52, int(max(len(yfmt(lo)), len(yfmt(hi))) * 6.6) + 10), 110)
+    plot_w = W - LX - RPAD
     bottom = PADT + PLOT_H
     Y = lambda v: bottom - (v - lo) * (PLOT_H - 4) / (hi - lo)
     X = lambda i: LX + plot_w * i / max(len(dates) - 1, 1)
@@ -965,14 +968,26 @@ def _line_chart_narrow(dates, series, title=None, xfmt=None, yfmt=None, xticks=N
         parts.append(f"<text x='{LX - 6}' y='{Y(v) + 4:.1f}' text-anchor='end' font-size='11' "
                      f"fill='{muted}'>{esc(yfmt(v))}</text>")
     n = len(dates)
-    if xticks == "all":
-        # every position while they fit (about 50 units a label), else evenly thinned
-        keep = range(n) if n <= 6 else sorted({round(i * (n - 1) / 4) for i in range(5)})
-    else:
-        keep = [0, n - 1] if n > 1 else [0]
-    for i in keep:
-        anchor = "start" if i == 0 else "end" if i == n - 1 else "middle"
-        parts.append(f"<text x='{X(i):.1f}' y='{bottom + 16}' text-anchor='{anchor}' font-size='11' "
+    anchor_of = lambda i: "start" if i == 0 else "end" if i == n - 1 else "middle"
+
+    def span(i):
+        """The stretch of the axis position i's label covers."""
+        w = len(fmt(dates[i])) * 6.6
+        x = X(i)
+        return {"start": (x, x + w), "end": (x - w, x), "middle": (x - w / 2, x + w / 2)}[anchor_of(i)]
+    keep = [0, n - 1] if n > 1 else [0]
+    if xticks == "all" and n > 2:
+        # the two ends always; each one between them only where it clears its
+        # neighbours ("under $1" and "$1-5" ran together on six price bands)
+        right = span(n - 1)[0]
+        edge = span(0)[1]
+        for i in range(1, n - 1):
+            a, b = span(i)
+            if a >= edge + 8 and b <= right - 8:
+                keep.append(i)
+                edge = b
+    for i in sorted(set(keep)):
+        parts.append(f"<text x='{X(i):.1f}' y='{bottom + 16}' text-anchor='{anchor_of(i)}' font-size='11' "
                      f"fill='{muted}'>{esc(fmt(dates[i]))}</text>")
     for label, ys, color in drawn:
         pts = " ".join(f"{X(i):.1f},{Y(v):.1f}" for i, v in enumerate(ys) if v is not None)
@@ -1004,6 +1019,12 @@ def _line_chart(dates, series, title=None, xfmt=None, yfmt=None, xticks=None):
     if title:
         PADT += 20
         H += 20
+    # A y label longer than the percents the gutter was sized for ("30,476
+    # cards" on a price-band chart) was cut off at the drawing's left edge.
+    _vals = [v for _, ys, _ in series for v in ys if v is not None]
+    if _vals:
+        _lo, _hi = min(_vals + [0.0]), max(_vals + [0.0])
+        LX = max(LX, int(max(len(yfmt(_lo)), len(yfmt(_hi))) * 6.2) + 12)
     # Right gutter sized to the longest end label (mono, ~6.6px/char at 11px);
     # "Star Wars Unlimited -10.0%" must not run past the viewBox.
     RGUT = max(120, int(max((len(s[0]) for s in series), default=0) * 6.6) + 60)
@@ -1589,6 +1610,14 @@ def build_report(force=False, as_of=None):
         if da_l is not None:
             model_stats.append([f"{da_l * 100:.0f}%", "direction right", "up"])
         model_stats.append([f"±{(exp(mae_l) - 1) * 100:.1f}%", "typical miss", None])
+        # A stat that cannot be true never reaches the picture (the 10-30
+        # report's read "143215800% INSIDE THE RANGE": a count of calls where
+        # the share belonged, fixed in the code on 11-06 and left in that
+        # report's stored facts until 2026-12-01).
+        from report_thumbnail import stat_faults
+        for fault in stat_faults(model_stats):
+            print(f"market_report: hero stat left out: {fault}", file=sys.stderr)
+        model_stats = [st for st in model_stats if not stat_faults([st])]
     model_thumb = {
         "kind": "model",
         "stats": model_stats,
