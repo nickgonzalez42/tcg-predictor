@@ -38,3 +38,8 @@ jobs:
         run: |
           npm ci
           npm run build
+      # The client's unit tests (2026-12-01): the HTML sanitizer every report
+      # and card description passes through, and the tile span labels.
+      - name: Unit tests
+        working-directory: client
+        run: npm test
