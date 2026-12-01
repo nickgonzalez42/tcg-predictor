@@ -997,7 +997,11 @@ def _line_chart_narrow(dates, series, title=None, xfmt=None, yfmt=None, xticks=N
     closing = lambda ys: next(v for v in reversed(ys) if v is not None)
     y = bottom + PADB + 12
     for label, ys, color in sorted(drawn, key=lambda s: -closing(s[1])):
-        text = f"{short_label(label, 34)} {yfmt(closing(ys))}".strip()
+        # A line with no name (a price-band count) is named by where it ends:
+        # "1,461 cards" alone under the plot would read as a total.
+        last = max(i for i, v in enumerate(ys) if v is not None)
+        text = (f"{short_label(label, 34)} {yfmt(closing(ys))}" if label
+                else f"{fmt(dates[last])}: {yfmt(closing(ys))}")
         parts.append(f"<line x1='2' y1='{y - 4}' x2='16' y2='{y - 4}' stroke='{color}' stroke-width='2.5'/>"
                      f"<text x='22' y='{y}' font-size='12' fill='{color}'>{esc(text)}</text>")
         y += ROW
