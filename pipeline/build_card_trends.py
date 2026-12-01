@@ -313,14 +313,122 @@ def build(pc_db, out_db, today):
           f"in {time.time() - t0:.0f}s -> {out_db}")
 
 
+# ---------------------------------------------------------------------------
+# When each card last sold (2026-12-01)
+# ---------------------------------------------------------------------------
+# The crawler's card page said every card "sells for about $X ... going by
+# TCGplayer sales", including one at $3,898.96 with no Near Mint sale in 23
+# weeks. The app's card page knows better (its sales table reads the weekly
+# counts), but the page crawlers get is written on the server by
+# prerender_pages.py, and 53M rows of tcg_sales_history are not something a
+# 1.9 GB server can walk every night. So the Mac boils the counts down to one
+# row a card here and predictions.db carries it over:
+#
+#   card_sales(game, product_id, variant, last_sale_week, counted_on)
+#
+# variant is the printing the app's sales table shows for the card (its base
+# printing when the sales name one that way, else the printing with the most
+# Near Mint copies sold: CardsController.Sales.cs); last_sale_week the Monday
+# of the last week a Near Mint copy of it sold (NULL: none on record);
+# counted_on the day the sales were last fetched. A card the sales crawl has
+# never reached has no row.
+def base_printings(data_dir=None):
+    """{(game, product_id): base_printing} from the card databases."""
+    try:
+        from _paths import DATA_DIR
+        from games import GAMES
+    except ImportError:
+        return {}
+    out = {}
+    for game, g in GAMES.items():
+        path = os.path.join(data_dir or DATA_DIR, g["db"])
+        if not os.path.exists(path):
+            continue
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            if "base_printing" in {r[1] for r in con.execute("PRAGMA table_info(cards)")}:
+                for pid, bp in con.execute("SELECT product_id, base_printing FROM cards WHERE base_printing IS NOT NULL"):
+                    out[(game, pid)] = bp
+        finally:
+            con.close()
+    return out
+
+
+def shown_variant(variants, base):
+    """The printing the app's sales table shows: variants = {name: Near Mint
+    copies sold}, in the order the sales table lists them."""
+    if not variants:
+        return None
+    if base in variants:
+        return base
+    return max(variants, key=lambda v: variants[v])     # the first of equals, as the API's stable sort gives
+
+
+def build_sales(pc_db, out_db, today, printings=None):
+    t0 = time.time()
+    src = sqlite3.connect(f"file:{pc_db}?mode=ro", uri=True)
+    src.execute("PRAGMA busy_timeout=600000")
+    counted = {(g, pid): f[:10] for g, pid, f in src.execute(
+        "SELECT game, product_id, fetched_at FROM tcg_sales_scan WHERE fetched_at IS NOT NULL")}
+    printings = base_printings() if printings is None else printings
+    rows, cur_key, variants, last = [], None, {}, {}
+
+    def close(key):
+        if key is None or key not in counted:
+            return
+        v = shown_variant(variants, printings.get(key))
+        rows.append((key[0], key[1], v, last.get(v), counted[key]))
+    # One pass in primary-key order: a card's rows arrive together.
+    for g, pid, variant, sold, week in src.execute(
+            "SELECT game, product_id, variant, "
+            "       SUM(CASE WHEN condition = 'Near Mint' THEN quantity_sold ELSE 0 END), "
+            "       MAX(CASE WHEN condition = 'Near Mint' AND quantity_sold > 0 AND bucket_date <= ? "
+            "                THEN bucket_date END) "
+            "FROM tcg_sales_history GROUP BY game, product_id, variant", (today.isoformat(),)):
+        if (g, pid) != cur_key:
+            close(cur_key)
+            cur_key, variants, last = (g, pid), {}, {}
+        variants[variant] = sold or 0
+        last[variant] = week
+    close(cur_key)
+    src.close()
+    have = {(g, pid) for g, pid, *_ in rows}
+    rows += [(g, pid, None, None, day) for (g, pid), day in counted.items() if (g, pid) not in have]
+
+    out = sqlite3.connect(out_db, timeout=120)
+    out.execute("PRAGMA busy_timeout=120000")
+    out.execute("DROP TABLE IF EXISTS card_sales_new")
+    out.execute("""CREATE TABLE card_sales_new (
+        game TEXT NOT NULL, product_id INTEGER NOT NULL, variant TEXT,
+        last_sale_week TEXT, counted_on TEXT NOT NULL,
+        PRIMARY KEY (game, product_id)) WITHOUT ROWID""")
+    out.executemany("INSERT INTO card_sales_new VALUES (?,?,?,?,?)", rows)
+    out.execute("DROP TABLE IF EXISTS card_sales")
+    out.execute("ALTER TABLE card_sales_new RENAME TO card_sales")
+    out.commit()
+    out.close()
+    sold = sum(1 for r in rows if r[3])
+    print(f"card_sales: {len(rows):,} counted cards, {sold:,} with a Near Mint sale on record "
+          f"in {time.time() - t0:.0f}s -> {out_db}")
+    return len(rows)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Nightly past-change table for the catalog's history sorts")
     ap.add_argument("--pc-db", default=PC_DB)
     ap.add_argument("--out-db", default=OUT_DB)
     ap.add_argument("--as-of", help="YYYY-MM-DD (default: today, UTC)")
+    ap.add_argument("--sales-only", action="store_true", help="only the card_sales table")
     args = ap.parse_args()
     today = date.fromisoformat(args.as_of) if args.as_of else datetime.now(timezone.utc).date()
-    build(args.pc_db, args.out_db, today)
+    if not args.sales_only:
+        build(args.pc_db, args.out_db, today)
+    # Its own failure must not cost the trends table above, and the crawler
+    # pages fall back to a line that claims nothing about sales.
+    try:
+        build_sales(args.pc_db, args.out_db, today)
+    except Exception as e:                      # noqa: BLE001
+        print(f"build_card_trends: card_sales: non-fatal error: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

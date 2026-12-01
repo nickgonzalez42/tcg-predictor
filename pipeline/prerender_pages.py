@@ -25,7 +25,7 @@ import re
 import shutil
 import sqlite3
 import time
-from datetime import date
+from datetime import date, timedelta
 
 SITE = "https://cardstock.guide"
 GAME_LABELS = {
@@ -161,14 +161,66 @@ def card_title(name, number, set_name):
     return f"{head} Price & Forecast" + (f" - {set_name}" if set_name else "")
 
 
-def worth_block(name, nm, ladder, fc, as_of):
+QUIET_WEEKS = 4      # the app's sales table: no Near Mint copy in the last four full weeks
+
+
+def day_label(iso):
+    """2026-06-08 -> Jun 8, 2026."""
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+    except (TypeError, ValueError):
+        return str(iso or "")
+    return f"{d:%b} {d.day}, {d.year}"
+
+
+def quiet_weeks(sale):
+    """Full weeks without a Near Mint sale before the sales were last counted:
+    the app's own count (CardDetails' sales table). sale = (last_sale_week,
+    counted_on); None when the card has no sale on record or no dates."""
+    try:
+        last, counted = date.fromisoformat(sale[0]), date.fromisoformat(sale[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    running = counted - timedelta(days=counted.weekday())     # the week the count fell in
+    return max((running - last).days // 7 - 1, 0)
+
+
+def price_line(name, nm, as_of, sale):
+    """The sentence that states the price, and what stands behind it.
+
+    It used to read "sells for about $X ... going by TCGplayer sales" for
+    every card (2026-12-01: so did a $3,898.96 card with no Near Mint sale
+    in 23 weeks). `sale` is the card's row of the nightly card_sales table,
+    (last_sale_week, counted_on), or None when the sales crawl has not
+    reached the card or the table is not there: then the line claims
+    nothing about sales. A card that sold inside the last QUIET_WEEKS full
+    weeks keeps the old wording; a quiet one says how long it has been and
+    that the price may be an asking price, as the app's card page does."""
+    n, price = html.escape(name), money(nm)
+    market = f"TCGplayer's Near Mint market price for {n} is {price} as of {as_of}."
+    if not sale:
+        return market
+    last, counted = sale
+    if not last:
+        return (f"{market} We have no Near Mint sale of it on record (sales last counted "
+                f"{day_label(counted)}), so the price may reflect asking prices rather than sales.")
+    quiet = quiet_weeks(sale)
+    if quiet is None:
+        return market
+    if quiet < QUIET_WEEKS:
+        return f"A Near Mint copy of {n} sells for about {price} as of {as_of}, going by TCGplayer sales."
+    return (f"{market} No Near Mint copies sold on TCGplayer in the {quiet} weeks before we last "
+            f"counted ({day_label(counted)}); the last sale was the week of {day_label(last)}. "
+            f"The price may reflect asking prices rather than recent sales.")
+
+
+def worth_block(name, nm, ladder, fc, as_of, sale=None):
     """The answer to "what is this card worth", in sentences (2026-11-24):
     the question people type, and text a search snippet or an AI assistant
     can quote whole. The numbers are the ones in the tables under it."""
     if not nm:
         return ""
-    out = [f"A Near Mint copy of {html.escape(name)} sells for about {money(nm)} as of "
-           f"{as_of}, going by TCGplayer sales."]
+    out = [price_line(name, nm, as_of, sale)]
     psa10 = (ladder or {}).get("psa10")
     if psa10:
         out.append(f"A PSA 10 goes for about {money(psa10)}.")
@@ -207,7 +259,7 @@ def card_ld(game, label, r, ladder, desc):
 
 
 def card_body(game, r, ladder, fc, reasons=None, label=None, hub="/catalog",
-              set_path=None, mates=(), as_of=""):
+              set_path=None, mates=(), as_of="", sale=None):
     """hub: the game's set index (or the catalog); set_path: the card's set
     page when there is one; mates: [(product_id, name, price)] other cards
     of the set, dearest first."""
@@ -247,7 +299,7 @@ def card_body(game, r, ladder, fc, reasons=None, label=None, hub="/catalog",
     return (f'{crumbs}{img}<h1>{e(name)}</h1>'
             f'<p class="muted">{e(set_name or "")} · {e(rarity or "")}'
             + (f' · #{e(number)}' if number else '') + f' · {e(label)}</p>'
-            + worth_block(name, nm, ladder, fc, as_of) +
+            + worth_block(name, nm, ladder, fc, as_of, sale) +
             f'<table>{"".join(rows)}</table>'
             + (f'<h2>Model price forecasts</h2><table>{fc_rows}</table>' if fc_rows else '')
             + reason_block(reasons)
@@ -318,6 +370,14 @@ def main():
             "ORDER BY published_at DESC, slug").fetchall()
     except sqlite3.Error:
         articles = []
+    # When each card last sold (build_card_trends.build_sales, 2026-12-01).
+    # No table (the first night, or its step failed): every card page states
+    # the market price and claims nothing about sales.
+    try:
+        sales = {(g, pid): (last, counted) for g, pid, last, counted in pred.execute(
+            "SELECT game, product_id, last_sale_week, counted_on FROM card_sales")}
+    except sqlite3.Error:
+        sales = {}
     pred.close()
 
     # The set pages that exist (pipeline/set_pages.py ships this list with
@@ -371,7 +431,8 @@ def main():
                 k = r[6] / base if r[6] and base else 1.0
                 fc.append((h, fp * k, lo * k, hi * k))
             body = card_body(game, r, ladder, fc, reasons.get((game, pid)), label=label,
-                             hub=hub, set_path=set_path, mates=mates, as_of=as_of)
+                             hub=hub, set_path=set_path, mates=mates, as_of=as_of,
+                             sale=sales.get((game, pid)))
             # Forecast in the description = the hook in a link preview.
             fc_bit = ""
             if fc and r[6]:
@@ -425,7 +486,7 @@ def main():
         "One Piece, Lorcana and seven more games, with every forecast checked in public.",
         f"<h1>Trading card prices and price predictions, with receipts</h1>"
         f"<p>CardStock tracks {n_cards:,} cards across twelve games, publishes model price "
-        f"forecasts for one month to a year ahead, and grades every forecast in public once "
+        f"forecasts for one month to a year ahead, and checks every forecast in public once "
         f"its date arrives. Weekly <a href='{SITE}/reports'>market reports</a> round up what "
         f"moved; the <a href='{SITE}/about'>About page</a> explains the model in plain "
         f"language.</p><h2>Model's top 1-month calls right now</h2>"
@@ -470,7 +531,7 @@ def main():
 
     report_rows = "".join(
         f"<li><a href='{SITE}/reports/{html.escape(slug)}'>{html.escape(title)}</a>"
-        f"<div class='muted'>{html.escape(published)} · {html.escape(summary or '')}</div></li>"
+        f"<div class='muted'>{html.escape(day_label(published))} · {html.escape(summary or '')}</div></li>"
         for slug, title, published, summary in reports[:40])
     write(out_new, "reports.html", page(
         "/reports", "Weekly Trading Card Market Reports",
@@ -487,19 +548,21 @@ def main():
 
     article_rows = "".join(
         f"<li><a href='{SITE}/articles/{html.escape(slug)}'>{html.escape(title)}</a>"
-        f"<div class='muted'>{html.escape(published)} · {html.escape(summary or '')}</div></li>"
+        f"<div class='muted'>{html.escape(day_label(published))} · {html.escape(summary or '')}</div></li>"
         for slug, title, published, summary in articles[:60])
     write(out_new, "articles.html", page(
         "/articles", "Trading Card Game Articles: Set Reports and Price Trends",
         "Articles on every game we track: its newest set, its other new releases and how "
         "the whole game traded, with the cards, the charts and the model's outlook.",
         f"<h1>Game articles</h1>"
-        f"<p>Every game we track gets a set report and a game report at least every two "
-        f"weeks, on no fixed day. The set report takes turns between the newest set (the "
+        f"<p>Every game we track gets a set report and a game report on no fixed day: "
+        f"about every three weeks for the biggest games, about every five for the rest. "
+        f"The set report takes turns between the newest set (the "
         f"chase cards, the movers, the rarities, its path since release) and the game's "
         f"other recent releases (promos, decks, side products); the game report covers "
         f"the whole game (the week's drift, which sets moved, the biggest movers and how "
-        f"our model has been doing on it).</p>"
+        f"our model has been doing on it). Card type reports follow one kind of card, like "
+        f"One Piece Manga cards, through its whole price history.</p>"
         f"<ul>{article_rows}</ul>" if articles else
         f"<h1>Game articles</h1><p>The first game articles land this week.</p>"))
 
@@ -567,7 +630,7 @@ neither source has defensible data, the card shows no price at all.</p>
 and hobby-wide trends, the card's name and text, its printed characteristics and artwork, how
 many copies sell each week and how many are listed for sale, and the model's own trailing
 forecast errors per card and per set. Under the hood: gradient-boosted decision trees
-per game, tier, and horizon, trained on historical outcomes with held-out validation.</p>
+per game, tier, and timeframe, trained on historical outcomes with held-out validation.</p>
 <h2>How we keep it honest</h2>
 <p>Every published forecast is saved, and once its date arrives it is checked against what the
 price actually did. Misses stay on display on each card's chart. The weekly report publishes
@@ -591,8 +654,8 @@ how its rarity has priced in the game's recent sets, what earlier cards of the s
 fetched at launch, the set's structure, its printed stats, and its artwork. The method is tested
 on each game's most recent sets as if they were unreleased, the typical miss from that test
 (often 50–100% — these are ballpark, ranking-grade calls) is printed beside every estimate, and
-each estimate is archived and graded against the card's first two months of real trading. That
-graded record is published in the weekly report and feeds back into the next night's estimates.
+each estimate is archived and checked against the card's first two months of real trading. That
+checked record is published in the weekly report and feeds back into the next night's estimates.
 A card still unpriced two months after its release comes off the site (no estimate stays up
 longer than three months) — unless the rest of its set is actively trading: one unsold chase
 card in an otherwise priced set keeps its estimate until its first sale posts. The cutoffs
