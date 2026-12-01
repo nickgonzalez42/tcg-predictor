@@ -646,7 +646,7 @@ def prerelease_report(pred):
                "carry a predicted launch price built from nothing but what the "
                "card is. Those predictions live by the same rules as everything "
                "else on this page: each one is archived the day it's published, "
-               "graded against the card's first two months of real trading, and "
+               "checked against the card's first two months of real trading, and "
                "fed back into the next batch of estimates.</p>")
 
     if graded:
@@ -776,6 +776,53 @@ def weekly_coverage(pred, weeks=8):
 CHART_W = 640
 
 
+# A second drawing of each chart for phones (2026-12-01). One SVG scaled to
+# a 390 px screen shows its 10 px labels at 5.4 to 6.3 px, and its axis
+# labels ran off the edge. Larger type in the same drawing would be 17 to
+# 20 px on a desktop, so each chart is drawn twice: the wide one as before,
+# and a narrow one (NARROW_W units across, type that lands near 11 px on a
+# phone, series named in a legend under the plot rather than in a right
+# gutter) inside a <template class='report-narrow'>.
+#
+# A <template> because its content is inert until a page asks for it: the
+# static pages turn it into a <div> and their stylesheet shows one drawing or
+# the other by screen width (report_pages.page). The app's report sanitizer
+# does not read a template's content at all, so until the app is taught the
+# same swap it keeps showing the wide drawing alone, never both.
+NARROW_W = 360
+
+
+def phone_twin(wide, narrow):
+    """The wide drawing marked as such, then the narrow one in a template."""
+    if not wide or not narrow:
+        return wide
+    marked = re.sub(r"<svg class='([^']+)'", r"<svg class='\1 report-chart--wide'", wide, count=1)
+    return f"{marked}<template class='report-narrow'>{narrow}</template>"
+
+
+def wrap_chars(text, width):
+    """Greedy word wrap by character count."""
+    lines, line = [], ""
+    for word in str(text).split():
+        trial = f"{line} {word}".strip()
+        if len(trial) <= width or not line:
+            line = trial
+        else:
+            lines.append(line)
+            line = word
+    return lines + ([line] if line else [])
+
+
+def narrow_title(title, per_line=46, max_lines=3):
+    """(svg text lines, height they take) for a chart title on the narrow drawing."""
+    if not title:
+        return "", 0
+    lines = wrap_chars(title.upper(), per_line)[:max_lines]
+    return ("".join(f"<text x='0' y='{12 + 14 * i}' font-size='11' class='report-chart-title' "
+                    f"fill='var(--text-muted, #8b96ad)'>{esc(t)}</text>" for i, t in enumerate(lines)),
+            14 * len(lines) + 8)
+
+
 def chart_title(title, w=CHART_W):
     """Small caps title inside the SVG so each chart names itself; the class
     keeps it static under the client's draw-in animation."""
@@ -784,6 +831,12 @@ def chart_title(title, w=CHART_W):
 
 
 def bar_chart(rows, unit="%", signed=True, color=None, title=None, decimals=1):
+    """The bars for a desktop and, in a template, for a phone (phone_twin)."""
+    return phone_twin(_bar_chart(rows, unit, signed, color, title, decimals),
+                      _bar_chart(rows, unit, signed, color, title, decimals, narrow=True))
+
+
+def _bar_chart(rows, unit="%", signed=True, color=None, title=None, decimals=1, narrow=False):
     """[(label, value, annotation)] -> horizontal bar SVG string.
 
     Each row is TWO lines — label above, bar below, value+annotation
@@ -798,21 +851,25 @@ def bar_chart(rows, unit="%", signed=True, color=None, title=None, decimals=1):
     """
     if not rows:
         return ""
-    top = 20 if title else 0
-    LABEL_H, BAR_H, GAP, PAD = 15, 12, 13, 8
+    # The narrow drawing: the same two-line rows on a NARROW_W canvas, the
+    # label cut to what fits beside its value, the title wrapped.
+    W = NARROW_W if narrow else CHART_W
+    title_svg, title_h = narrow_title(title) if narrow else ("", 0)
+    top = title_h if narrow else (20 if title else 0)
+    LABEL_H, BAR_H, GAP, PAD = (17, 12, 13, 4) if narrow else (15, 12, 13, 8)
     row_h = LABEL_H + BAR_H + GAP
     h = top + PAD * 2 + row_h * len(rows) - GAP
     span = max(abs(v) for _, v, _ in rows) or 1.0
     neg = signed and any(v < 0 for _, v, _ in rows)
     pos = not signed or any(v >= 0 for _, v, _ in rows)
     mixed = neg and pos
-    plot_w = CHART_W - PAD * 2
+    plot_w = W - PAD * 2
     zero_x = PAD + (plot_w / 2 if mixed else (plot_w if neg else 0))
     scale = (plot_w / 2 if mixed else plot_w) / span
-    parts = [f"<svg class='report-chart' viewBox='0 0 {CHART_W} {h}' "
+    parts = [f"<svg class='report-chart' viewBox='0 0 {W} {h}' "
              f"role='img' xmlns='http://www.w3.org/2000/svg'>"]
     if title:
-        parts.append(chart_title(title))
+        parts.append(title_svg if narrow else chart_title(title))
     y = PAD + top
     if mixed:
         parts.append(f"<line x1='{zero_x}' y1='{y}' x2='{zero_x}' y2='{h - PAD}' "
@@ -821,9 +878,11 @@ def bar_chart(rows, unit="%", signed=True, color=None, title=None, decimals=1):
         ly = y + LABEL_H - 4
         vtxt = (f"{v:+.{decimals}f}{unit}" if signed else f"{v:.{decimals}f}{unit}") \
             + (f" · {note}" if note else "")
+        # 7.3 units a character: the app draws these in a monospace face
+        room = int((W - PAD * 2 - len(vtxt) * 6.7 - 10) / 7.3) if narrow else 58
         parts.append(f"<text x='{PAD}' y='{ly}' font-size='12' "
-                     f"fill='var(--text, #e8ecf4)'>{esc(short_label(label, 58))}</text>")
-        parts.append(f"<text x='{CHART_W - PAD}' y='{ly}' text-anchor='end' font-size='11' "
+                     f"fill='var(--text, #e8ecf4)'>{esc(short_label(label, max(room, 8)))}</text>")
+        parts.append(f"<text x='{W - PAD}' y='{ly}' text-anchor='end' font-size='11' "
                      f"fill='var(--text-muted, #8b96ad)'>{esc(vtxt)}</text>")
         bw = max(abs(v) * scale, 1.5)
         x = zero_x - bw if v < 0 else zero_x
@@ -868,6 +927,89 @@ def game_week_series(synth, game, names, dates):
 
 
 def line_chart(dates, series, title=None, xfmt=None, yfmt=None, xticks=None):
+    """The lines for a desktop and, in a template, for a phone (phone_twin)."""
+    return phone_twin(_line_chart(dates, series, title, xfmt, yfmt, xticks),
+                      _line_chart_narrow(dates, series, title, xfmt, yfmt, xticks))
+
+
+def _line_chart_narrow(dates, series, title=None, xfmt=None, yfmt=None, xticks=None):
+    """line_chart for a phone: NARROW_W across, 11 to 12 unit type, the plot
+    the full width and each series named with its closing value in a legend
+    row under it (the wide drawing's right gutter would take half of a
+    narrow one)."""
+    fmt = xfmt or (lambda s: s[5:])
+    yfmt = yfmt or (lambda v: f"{v:+.1f}%")
+    vals = [v for _, ys, _ in series for v in ys if v is not None]
+    if not vals:
+        return ""
+    W, RPAD, PLOT_H, PADB, ROW = NARROW_W, 8, 168, 24, 17
+    title_svg, title_h = narrow_title(title)
+    PADT = title_h + 8
+    drawn = [(label, ys, color) for label, ys, color in series if any(v is not None for v in ys)]
+    H = PADT + PLOT_H + PADB + ROW * len(drawn) + 2
+    lo, hi = min(vals + [0.0]), max(vals + [0.0])
+    if hi - lo < 0.5:
+        hi, lo = hi + 0.25, lo - 0.25
+    # The left gutter fits the longest y label ("30,476 cards" on a price-band
+    # chart is twice as long as "+12.3%"): 6.6 units a character at 11.
+    LX = min(max(52, int(max(len(yfmt(lo)), len(yfmt(hi))) * 6.6) + 10), 110)
+    plot_w = W - LX - RPAD
+    bottom = PADT + PLOT_H
+    Y = lambda v: bottom - (v - lo) * (PLOT_H - 4) / (hi - lo)
+    X = lambda i: LX + plot_w * i / max(len(dates) - 1, 1)
+    muted = "var(--text-muted, #8b96ad)"
+    parts = [f"<svg class='report-chart' viewBox='0 0 {W} {H}' role='img' "
+             "xmlns='http://www.w3.org/2000/svg'>", title_svg,
+             f"<line x1='{LX}' y1='{Y(0):.1f}' x2='{LX + plot_w}' y2='{Y(0):.1f}' "
+             "stroke='var(--border, #2e3a52)'/>"]
+    # y extremes, and zero when it sits clear of both
+    marks = [lo, hi] + ([0.0] if min(abs(Y(0) - Y(lo)), abs(Y(0) - Y(hi))) >= 16 else [])
+    for v in marks:
+        parts.append(f"<text x='{LX - 6}' y='{Y(v) + 4:.1f}' text-anchor='end' font-size='11' "
+                     f"fill='{muted}'>{esc(yfmt(v))}</text>")
+    n = len(dates)
+    anchor_of = lambda i: "start" if i == 0 else "end" if i == n - 1 else "middle"
+
+    def span(i):
+        """The stretch of the axis position i's label covers."""
+        w = len(fmt(dates[i])) * 6.6
+        x = X(i)
+        return {"start": (x, x + w), "end": (x - w, x), "middle": (x - w / 2, x + w / 2)}[anchor_of(i)]
+    keep = [0, n - 1] if n > 1 else [0]
+    if xticks == "all" and n > 2:
+        # the two ends always; each one between them only where it clears its
+        # neighbours ("under $1" and "$1-5" ran together on six price bands)
+        right = span(n - 1)[0]
+        edge = span(0)[1]
+        for i in range(1, n - 1):
+            a, b = span(i)
+            if a >= edge + 8 and b <= right - 8:
+                keep.append(i)
+                edge = b
+    for i in sorted(set(keep)):
+        parts.append(f"<text x='{X(i):.1f}' y='{bottom + 16}' text-anchor='{anchor_of(i)}' font-size='11' "
+                     f"fill='{muted}'>{esc(fmt(dates[i]))}</text>")
+    for label, ys, color in drawn:
+        pts = " ".join(f"{X(i):.1f},{Y(v):.1f}" for i, v in enumerate(ys) if v is not None)
+        parts.append(f"<polyline points='{pts}' fill='none' stroke='{color}' stroke-width='2.2'/>")
+    # the legend: a swatch of the line's colour, its name and where it closed,
+    # in the order the lines end from top to bottom
+    closing = lambda ys: next(v for v in reversed(ys) if v is not None)
+    y = bottom + PADB + 12
+    for label, ys, color in sorted(drawn, key=lambda s: -closing(s[1])):
+        # A line with no name (a price-band count) is named by where it ends:
+        # "1,461 cards" alone under the plot would read as a total.
+        last = max(i for i, v in enumerate(ys) if v is not None)
+        text = (f"{short_label(label, 34)} {yfmt(closing(ys))}" if label
+                else f"{fmt(dates[last])}: {yfmt(closing(ys))}")
+        parts.append(f"<line x1='2' y1='{y - 4}' x2='16' y2='{y - 4}' stroke='{color}' stroke-width='2.5'/>"
+                     f"<text x='22' y='{y}' font-size='12' fill='{color}'>{esc(text)}</text>")
+        y += ROW
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _line_chart(dates, series, title=None, xfmt=None, yfmt=None, xticks=None):
     """Multi-line SVG: series = [(label, [value-or-None per date], color)], each
     line tagged at its right edge with the label and closing value. `dates`
     are the x positions' labels (ISO dates by default, printed MM-DD; xfmt
@@ -881,6 +1023,12 @@ def line_chart(dates, series, title=None, xfmt=None, yfmt=None, xticks=None):
     if title:
         PADT += 20
         H += 20
+    # A y label longer than the percents the gutter was sized for ("30,476
+    # cards" on a price-band chart) was cut off at the drawing's left edge.
+    _vals = [v for _, ys, _ in series for v in ys if v is not None]
+    if _vals:
+        _lo, _hi = min(_vals + [0.0]), max(_vals + [0.0])
+        LX = max(LX, int(max(len(yfmt(_lo)), len(yfmt(_hi))) * 6.2) + 12)
     # Right gutter sized to the longest end label (mono, ~6.6px/char at 11px);
     # "Star Wars Unlimited -10.0%" must not run past the viewBox.
     RGUT = max(120, int(max((len(s[0]) for s in series), default=0) * 6.6) + 60)
@@ -937,6 +1085,19 @@ def line_chart(dates, series, title=None, xfmt=None, yfmt=None, xticks=None):
 
 def money(v):
     return f"${v:,.2f}"
+
+
+def day_label(iso):
+    """2026-11-20 -> Nov 20, 2026: a date as a reader writes it. Every
+    report and article printed its price window, release dates and sales
+    weeks as the database stores them ("Price window: 2026-11-20 to
+    2026-11-27", 2026-12-01). Anything that is not an ISO date comes back
+    as it came."""
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+    except (TypeError, ValueError):
+        return iso or ""
+    return f"{d:%b} {d.day}, {d.year}"
 
 
 def pct(v):
@@ -1134,7 +1295,7 @@ def build_report(force=False, as_of=None):
         model_title = prose["model_headline"]
     print(f"titles: {title!r} / {model_title!r}")
 
-    body = [f"<p class='report-lede'>{esc(summary)} Price window: {baseline} to {latest}, "
+    body = [f"<p class='report-lede'>{esc(summary)} Price window: {day_label(baseline)} to {day_label(latest)}, "
             f"ungraded market prices.</p>",
             # Legend for "tracked" (2026-08-29, user report: '12 of 15' read as
             # arbitrary): the count is smaller than the full set on purpose,
@@ -1277,7 +1438,9 @@ def build_report(force=False, as_of=None):
 
     if live:
         model_body.append("<table class='report-table'>"
-                    "<thead><tr><th>Horizon</th><th>Checked</th><th>Typical miss</th>"
+                    # "Window", not "Timeframe": the seven columns exactly fill a 390 px
+                    # screen, and two more letters pushed the page 14 px sideways.
+                    "<thead><tr><th>Window</th><th>Checked</th><th>Typical miss</th>"
                     "<th>Flat baseline</th>"
                     "<th>Bias</th><th>80% band</th><th>Direction</th></tr></thead><tbody>")
         for label, n_graded, mae, bias, hit, dir_n, dir_acc, flat in live:
@@ -1328,7 +1491,7 @@ def build_report(force=False, as_of=None):
                 [(wk_label(wk), hit * 100, f"of {n_wk:,}")
                  for wk, n_wk, hit, _mae, _dn, _da in wow],
                 signed=False, color="var(--primary, #3d7dca)",
-                title="80% band coverage by week (80% is perfect calibration)"))
+                title="80% band coverage by week (80% is exactly on target)"))
 
         by_game = [r for r in live_accuracy(pred, "1m", 28, by_game=True) if r[0] in GAMES]
     else:
@@ -1451,6 +1614,14 @@ def build_report(force=False, as_of=None):
         if da_l is not None:
             model_stats.append([f"{da_l * 100:.0f}%", "direction right", "up"])
         model_stats.append([f"±{(exp(mae_l) - 1) * 100:.1f}%", "typical miss", None])
+        # A stat that cannot be true never reaches the picture (the 10-30
+        # report's read "143215800% INSIDE THE RANGE": a count of calls where
+        # the share belonged, fixed in the code on 11-06 and left in that
+        # report's stored facts until 2026-12-01).
+        from report_thumbnail import stat_faults
+        for fault in stat_faults(model_stats):
+            print(f"market_report: hero stat left out: {fault}", file=sys.stderr)
+        model_stats = [st for st in model_stats if not stat_faults([st])]
     model_thumb = {
         "kind": "model",
         "stats": model_stats,

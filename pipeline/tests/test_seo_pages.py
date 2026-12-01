@@ -31,9 +31,9 @@ class CardPage(unittest.TestCase):
     def test_worth_answer_uses_the_page_numbers(self):
         text = pp.worth_block("Trafalgar Law", 16.68, {"psa10": 120.0},
                               [("1m", 17.21, 14.0, 19.0), ("12m", 16.94, 14.0, 29.0)],
-                              "November 24, 2026")
+                              "November 24, 2026", sale=("2026-11-16", "2026-11-23"))
         self.assertIn("What is Trafalgar Law worth?", text)
-        self.assertIn("about $16.68 as of November 24, 2026", text)
+        self.assertIn("sells for about $16.68 as of November 24, 2026", text)
         self.assertIn("A PSA 10 goes for about $120.00.", text)
         self.assertIn("$17.21 a month from now (+3.2%)", text)
         self.assertIn("$16.94 in a year (+1.6%)", text)
