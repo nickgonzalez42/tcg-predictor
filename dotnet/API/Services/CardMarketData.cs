@@ -430,9 +430,61 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
     // Cards with a dated NM price for this printing (the catalog hides the rest
     // rather than showing them at a price that is not the one asked for).
     public async Task<HashSet<int>> PrintingPricedIds(string game, string printing) =>
-        (await priceCharting.NmDaily.IgnoreQueryFilters()
-            .Where(p => p.Game == game && p.Printing == printing)
-            .Select(p => p.ProductId).Distinct().ToListAsync()).ToHashSet();
+        new((await PrintingLatest(game, printing)).Daily);   // a copy: callers add to it
+
+    private sealed class LatestRow
+    {
+        public int ProductId { get; set; }
+        public string D { get; set; } = "";
+        public double Price { get; set; }
+    }
+
+    // One printing's newest price for every card of a game, and which cards
+    // have a daily price at it at all (2026-12-01). The catalog's Printing
+    // filter used to read every daily row of every card it listed to find
+    // each one's newest (7.5 million rows built into objects for Magic's
+    // Foil: 20 s on a laptop, and a real threat to a 1.9 GB server). SQLite
+    // now picks each card's newest row itself (a bare column beside MAX()
+    // comes from the row that holds the maximum), in one pass per table,
+    // and the answer is kept for the day like the trend table: the price
+    // tables only change with the nightly push, which restarts this process.
+    // Newest of the daily row and the blended history's row, the daily one
+    // on a tie: the rule LatestPrintingPrices applies to a page of cards.
+    private async Task<(Dictionary<int, double> Latest, HashSet<int> Daily)> PrintingLatest(
+        string game, string printing)
+    {
+        var key = $"printing-latest:{game}:{printing}";
+        if (cache.TryGetValue(key, out (Dictionary<int, double> Latest, HashSet<int> Daily) hit)
+            && hit.Latest != null) return hit;
+
+        var daily = await priceCharting.Database.SqlQuery<LatestRow>($"""
+            SELECT product_id AS "ProductId", MAX(date) AS "D", price AS "Price"
+            FROM tcg_nm_history
+            WHERE game = {game} AND printing = {printing}
+            GROUP BY product_id
+            """).ToListAsync();
+        var blended = await priceCharting.Database.SqlQuery<LatestRow>($"""
+            SELECT product_id AS "ProductId", MAX(date) AS "D", price AS "Price"
+            FROM price_history_unified
+            WHERE game = {game} AND printing = {printing} AND grade = 'ungraded'
+            GROUP BY product_id
+            """).ToListAsync();
+
+        var best = new Dictionary<int, (string D, double Price)>(daily.Count);
+        foreach (var r in daily) best[r.ProductId] = (r.D, r.Price);
+        foreach (var r in blended)
+            if (!best.TryGetValue(r.ProductId, out var cur) || string.CompareOrdinal(r.D, cur.D) > 0)
+                best[r.ProductId] = (r.D, r.Price);
+
+        var result = (Latest: best.ToDictionary(kv => kv.Key, kv => kv.Value.Price),
+                      Daily: daily.Select(r => r.ProductId).ToHashSet());
+        cache.Set(key, result, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24),
+            Priority = CacheItemPriority.NeverRemove,
+        });
+        return result;
+    }
 
     // Latest labeled price per product. Cards shown as their own base printing
     // are absent here and keep the near_mint_price column.
@@ -445,6 +497,15 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
         string game, string printing, List<int> ids)
     {
         if (ids.Count == 0) return [];
+        // A whole game's list: the day's per-printing table (PrintingLatest).
+        if (ids.Count > IdBatch)
+        {
+            var all = (await PrintingLatest(game, printing)).Latest;
+            var fromTable = new Dictionary<int, double>(Math.Min(ids.Count, all.Count));
+            foreach (var id in ids)
+                if (all.TryGetValue(id, out var p)) fromTable[id] = p;
+            return fromTable;
+        }
         var latest = new Dictionary<int, double>();
         foreach (var batch in Batches(ids))
         {
