@@ -53,6 +53,12 @@ FAULTS = [
     (re.compile(r"ran \d+ words against"), "A written section ran too long and was dropped"),
     (re.compile(r"read failed"), "An article could not read part of its data"),
     (re.compile(r"MATCH CHANGED|OVERRIDE UNRESOLVED"), "A card link needs a look"),
+    # 2026-12-01: the 11-20 weekly upload timed out and the log's only word
+    # on it, "(backup_to_s3 failed — non-fatal)", matched nothing above.
+    # backup_to_s3.sh ends a bad run on "NOT in S3 tonight: <files>"; a try
+    # that failed and then landed is not a fault and is not matched.
+    (re.compile(r"backup_to_s3 failed|backup_to_s3: NOT in S3|ABORT: wrong AWS account"),
+     "A backup did not reach S3"),
 ]
 WROTE = re.compile(r"^wrote ((?:card-type|set-report|game-report|new-releases)-[a-z0-9-]+): (.+)$")
 REPORTS = re.compile(r"^Wrote reports: ([a-z0-9-]+) .* and ([a-z0-9-]+)\s*$")
