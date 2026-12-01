@@ -22,11 +22,14 @@ public static class CardExtensions
 
     public static IQueryable<T> Sort<T>(this IQueryable<T> query, string? orderBy) where T : CardBase
     {
+        // The id closes every tie, so two cards at the same price (or two
+        // printings of one name) keep their places from page to page whatever
+        // index SQLite reads the rows from.
         return orderBy switch
         {
-            "price" => query.OrderBy(x => x.NearMintPrice),
-            "priceDesc" => query.OrderByDescending(x => x.NearMintPrice),
-            _ => query.OrderBy(x => x.Name)
+            "price" => query.OrderBy(x => x.NearMintPrice).ThenBy(x => x.Id),
+            "priceDesc" => query.OrderByDescending(x => x.NearMintPrice).ThenBy(x => x.Id),
+            _ => query.OrderBy(x => x.Name).ThenBy(x => x.Id)
         };
     }
 

@@ -41,6 +41,14 @@ for f in $DATA/*_cards.db-wal(N) $DATA/*_cards.db-journal(N) \
   [ -e "$f" ] && { echo "ABORT: $f exists (active writer)"; exit 1; }
 done
 
+# The catalog's covering index (2026-12-01): the card DBs ship whole, so the
+# index the API's catalog listings read must be in the Mac's files before
+# they go. Seconds when it has to build, nothing when it is there. A miss is
+# not worth stopping the push for (the site only gets slower), but it says
+# FAILED so the morning check names it.
+"$DATA/.venv/bin/python" "${0:A:h:h}/pipeline/card_indexes.py" --dir "$DATA" \
+  || echo "card index step FAILED (catalog listings will be slow until it runs)"
+
 # Free-space preflight (2026-10-13): pushing onto a 97%-full disk hit ENOSPC
 # mid-transfer and truncated pricecharting.db on prod. The running API holds
 # every replaced DB's old inode open until the restart at the end, so during

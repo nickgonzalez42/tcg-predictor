@@ -350,6 +350,7 @@ public partial class CardsController(
             ? []
             : await source.Select(c => new { c.Id, c.Name }).ToListAsync();
         var rows = slim
+            .OrderBy(r => r.Id)   // ties keep id order (see RankIds)
             .Where(r => estimates.ContainsKey(r.Id) && InPriceRange(estimates[r.Id].Predicted, p))
             .ToList();
         var ranked = (p.OrderBy switch
@@ -859,6 +860,7 @@ public partial class CardsController(
             var slimAll = (await filtered
                     .Select(c => new { c.Id, c.Name, c.NearMintPrice })
                     .ToListAsync())
+                .OrderBy(r => r.Id)   // ties keep id order (see RankIds)
                 .Where(r => idFilter == null || idFilter.Contains(r.Id))
                 .Select(r => new
                 {
@@ -908,6 +910,7 @@ public partial class CardsController(
             var slim = (await filtered
                     .Select(c => new { c.Id, c.Name, c.NearMintPrice, c.BasePrinting })
                     .ToListAsync())
+                .OrderBy(r => r.Id)   // ties keep id order (see RankIds)
                 .Where(r => idFilter.Contains(r.Id)).ToList();
             // With a printing selected the NM column is the wrong number to rank
             // (and to range-filter) on — use that printing's own latest price.
@@ -943,12 +946,22 @@ public partial class CardsController(
             return page;
         }
 
-        var query = filtered.Sort(cardParams.OrderBy);
-        var paged = await PagedList<CardBase>.ToPagedList(query, cardParams.PageNumber, cardParams.PageSize);
+        // Name and price sorts: count and rank the IDS in SQL, then fetch the
+        // page's rows by key (2026-12-01). Asking for whole rows in sorted
+        // order made SQLite read and sort the entire card table (586 MB for
+        // Magic, mostly the TCGplayer JSON nobody lists); the id ranking
+        // reads only the catalog index (pipeline/card_indexes.py).
+        var total = await filtered.CountAsync();
+        var sqlPageIds = await filtered.Sort(cardParams.OrderBy)
+            .Select(c => c.Id)
+            .Skip((cardParams.PageNumber - 1) * cardParams.PageSize)
+            .Take(cardParams.PageSize)
+            .ToListAsync();
 
-        Response.AddPaginationHeader(paged.Metadata);
+        Response.AddPaginationHeader(
+            PaginationMetadata.For(total, cardParams.PageNumber, cardParams.PageSize));
 
-        var cards = ToDtos(paged, folder);
+        var cards = await PageEntities(filtered, sqlPageIds, folder);
         await market.ApplyGradePrice(cards, folder, cardParams.Grade);
         await market.ApplyPrintingPrice(cards, folder, _printing);
         await market.ApplyMarket(cards, folder, cardParams.Grade, cardParams.Trend,
@@ -965,6 +978,10 @@ public partial class CardsController(
         IQueryable<CardBase> filtered, CardParams p, string folder, HashSet<int>? idFilter)
     {
         var ids = await filtered.Select(c => c.Id).ToListAsync();
+        // Ascending ids: the order the table itself gave before the catalog
+        // index existed. Every ranking below is a stable sort, so cards that
+        // tie (no forecast, the same change) keep this order on every page.
+        ids.Sort();
         if (idFilter != null) ids = ids.Where(idFilter.Contains).ToList();
         if (!string.IsNullOrEmpty(p.Grade) && HasPriceRange(p))
         {
@@ -1085,7 +1102,10 @@ public partial class CardsController(
         IQueryable<CardBase> filtered, CardParams p, string folder,
         HashSet<int>? idFilter = null)
     {
-        var all = await filtered.ToListAsync();
+        // Ids and names only (2026-12-01): this used to materialize every
+        // filtered card whole, which on a big game is the entire table.
+        var all = (await filtered.Select(c => new { c.Id, c.Name }).ToListAsync())
+            .OrderBy(c => c.Id).ToList();   // ties keep id order (see RankIds)
         if (idFilter != null) all = all.Where(c => idFilter.Contains(c.Id)).ToList();
         var prices = await market.LatestTierPrices(folder, p.Grade, all.Select(c => c.Id).ToList());
 
@@ -1093,7 +1113,7 @@ public partial class CardsController(
         // Cards with no price for the tier normally list at the end (matching
         // their '—' display) — but never inside an explicit price range.
         var unpriced = HasPriceRange(p)
-            ? Enumerable.Empty<CardBase>()
+            ? all.Take(0)
             : all.Where(c => !prices.ContainsKey(c.Id));
         var sorted = (p.OrderBy switch
             {
@@ -1103,9 +1123,10 @@ public partial class CardsController(
                 _ => priced.OrderBy(c => c.Name),
             })
             .Concat(unpriced)
+            .Select(c => c.Id)
             .ToList();
 
-        var cards = ToDtos(PageSlice(sorted, p), folder);
+        var cards = await PageEntities(filtered, PageSlice(sorted, p), folder);
 
         foreach (var card in cards)
             card.Price = prices.TryGetValue(card.Id, out var v) ? v : null;
