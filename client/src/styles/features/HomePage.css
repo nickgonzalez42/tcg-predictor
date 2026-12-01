@@ -70,6 +70,12 @@
   min-height: 300px;
   overflow: hidden;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.45);
+  /* Its own height, not the row's (2026-12-01). Left to stretch beside the
+     taller headline column, Chrome laid it out at the row's 379px on some
+     frames and at its own 301px on others while the chart inside animated,
+     so the box's bottom edge jumped 78px every few seconds. Measured on the
+     live page: half the samples at each height; none after this line. */
+  align-self: start;
 }
 
 /* The panel's band sits flush at its top (the panel has no top padding). */
