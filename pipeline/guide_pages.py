@@ -151,7 +151,7 @@ def page(slug, meta, body, others):
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:url" content="{url}">
 <meta property="og:site_name" content="CardStock">
-<meta property="og:image" content="{SITE}/og-image.png?v=3">
+<meta property="og:image" content="{SITE}/og-image.png?v=4">
 <meta name="twitter:card" content="summary_large_image">
 {chr(10).join(ld(b) for b in blocks)}
 {FONT_LINKS}
@@ -212,7 +212,7 @@ def index_page(items):
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:url" content="{SITE}/guides">
 <meta property="og:site_name" content="CardStock">
-<meta property="og:image" content="{SITE}/og-image.png?v=3">
+<meta property="og:image" content="{SITE}/og-image.png?v=4">
 <meta name="twitter:card" content="summary_large_image">
 {chr(10).join(ld(b) for b in blocks)}
 {FONT_LINKS}

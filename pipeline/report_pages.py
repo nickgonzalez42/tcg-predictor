@@ -454,7 +454,7 @@ def page(slug, title, published_at, summary, body_html, thumb_url=None, hero_svg
     url = f"{SITE}/{base}/{slug}"
     # The report's own picture is its share card; the site card is the
     # fallback for reports written before thumbnails existed.
-    image = f"{SITE}{thumb_url}" if thumb_url else f"{SITE}/og-image.png?v=3"
+    image = f"{SITE}{thumb_url}" if thumb_url else f"{SITE}/og-image.png?v=4"
     # The interactive hero leads the article; the JPEG only stands in when a
     # link preview is doing the rendering.
     hero = hero_svg or ""

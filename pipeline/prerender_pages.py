@@ -100,7 +100,7 @@ def page(path, title, desc, body, og_image=None, ld=None, bare_title=False):
     full = t if bare_title else f"{t} | CardStock"
     # Every page carries a share picture (2026-11-24): the home page and the
     # hubs had none, so a link to cardstock.guide itself previewed as bare text.
-    og_image = og_image or f"{SITE}/og-image.png?v=3"
+    og_image = og_image or f"{SITE}/og-image.png?v=4"
     og_img = (f'<meta property="og:image" content="{html.escape(og_image)}">\n'
               f'<meta name="twitter:card" content="summary_large_image">\n')
     return f"""<!doctype html>

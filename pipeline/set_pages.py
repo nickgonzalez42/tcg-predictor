@@ -144,7 +144,7 @@ def page(path, title, desc, body, og_image=None, ld=None, game=None):
     t, d = esc(title), esc(desc)
     # Every page carries a share picture and its place in the site as
     # structured data (2026-11-24).
-    og_image = og_image or f"{SITE}/og-image.png?v=3"
+    og_image = og_image or f"{SITE}/og-image.png?v=4"
     og_img = (f'<meta property="og:image" content="{esc(og_image)}">'
               f'<meta name="twitter:card" content="summary_large_image">')
     og_img += "".join(
