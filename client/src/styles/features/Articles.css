@@ -348,6 +348,43 @@ a.articles__game:hover {
   .report__body .report-compare-num {
     font-size: 16px;
   }
+
+  /* ...which is for the wide drawing an older article has alone. The phone
+     drawing (below) is laid out for the type it names. */
+  .report__body .report-narrow .report-compare-tick {
+    font-size: 11px;
+  }
+
+  .report__body .report-narrow .report-compare-num {
+    font-size: 12px;
+  }
+}
+
+/* Each chart is drawn twice (pipeline market_report.phone_twin, 2026-12-01):
+   the wide drawing, and a narrow one whose type lands near 11px on a phone
+   (the wide one's shrank to under 6px there). The stored body keeps the
+   narrow drawing in a <template>, which sanitizeHtml turns into this div. */
+.report__body .report-narrow {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .report__body svg.report-chart--wide {
+    display: none;
+  }
+
+  .report__body .report-narrow {
+    display: block;
+  }
+
+  .report__body .report-narrow .report-chart,
+  .report__body .report-narrow .report-compare-chart {
+    width: 100%;
+  }
+
+  .report__body .report-compare-row .report-narrow {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Card picker (2026-11-14, card type reports): every card in a scrollable
@@ -416,17 +453,26 @@ a.articles__game:hover {
   min-width: 4.5em;
 }
 
+/* The picked card (2026-12-01, as on the static page): its art with the name
+   and price beside it, then the facts across the panel's whole width. The
+   facts used to share the narrow column beside the art, where a long set
+   name ran past the panel's border and a date broke in two. */
 .report__body .report-picker-view {
   order: 2;
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  gap: var(--space-15);
+  grid-template-columns: 120px minmax(0, 1fr);
+  column-gap: var(--space-15);
   align-content: start;
 }
 
+.report__body .report-picker-info {
+  display: contents;
+}
+
 .report__body .report-picker-view img {
+  grid-row: 1 / span 2;
   display: block;
-  width: 150px;
+  width: 120px;
   aspect-ratio: 5 / 7;
   object-fit: cover;
   border-radius: var(--card-corner) / calc(var(--card-corner) * 0.716);
@@ -436,12 +482,16 @@ a.articles__game:hover {
 
 .report__body .report-picker-title {
   display: block;
+  align-self: end;
+  min-width: 0;
+  overflow-wrap: break-word;
   font-weight: 600;
   line-height: 1.3;
 }
 
 .report__body .report-picker-big {
   display: block;
+  align-self: start;
   margin: 6px 0 2px;
   font-size: 1.6em;
   font-weight: 700;
@@ -449,11 +499,17 @@ a.articles__game:hover {
 }
 
 .report__body .report-picker-facts {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 3px 12px;
-  margin: 8px 0 12px;
+  gap: 3px 14px;
+  margin: 14px 0 12px;
   font-size: 0.9em;
+}
+
+.report__body .report-picker-facts span {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .report__body .report-picker-key {
@@ -461,6 +517,8 @@ a.articles__game:hover {
 }
 
 .report__body .report-picker-open {
+  grid-column: 1 / -1;
+  justify-self: start;
   display: inline-block;
   padding: 7px 14px;
   border: 1px solid var(--brand);

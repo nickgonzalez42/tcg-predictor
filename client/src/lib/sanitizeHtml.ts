@@ -105,6 +105,17 @@ function cleanNode(node: Node, report = false): string {
     const tag = el.tagName.toUpperCase();   // SVG elements report lowercase tag names
     if (DROP_CONTENT.has(tag)) return '';
 
+    // A chart's phone drawing (2026-12-01) is stored in <template
+    // class='report-narrow'> beside the wide one. A template's children live
+    // in its content fragment, not under the element, so it used to come out
+    // empty; it becomes a div the stylesheet shows on a narrow screen.
+    if (report && tag === 'TEMPLATE') {
+        if (el.getAttribute('class') !== 'report-narrow') return '';
+        const drawn = Array.from((el as HTMLTemplateElement).content.childNodes)
+            .map(n => cleanNode(n, true)).join('');
+        return `<div class="report-narrow">${drawn}</div>`;
+    }
+
     const inner = Array.from(el.childNodes).map(n => cleanNode(n, report)).join('');
     if (!(report ? REPORT_ALLOWED : ALLOWED).has(tag)) return inner;   // unknown tag: unwrap
     const name = tag.toLowerCase();
