@@ -118,6 +118,25 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
     private static string WindowStart(string window) =>
         TrendWindows[window].Start().ToString("yyyy-MM-dd");
 
+    // The first day a card's past change is measured from when the window
+    // reaches back past it: the end of its launch weeks, by the nightly
+    // table's rule (build_card_trends.launch_end_of: a week after the release
+    // date where the catalog has one, else two weeks after the first price),
+    // or the first stored price when collection began after that.
+    private static string MeasuredFrom(string firstDate, string? released)
+    {
+        const string F = "yyyy-MM-dd";
+        var first = firstDate.Length >= 10 ? firstDate[..10] : firstDate;
+        string? launchEnd = null;
+        if (released is { Length: >= 10 } && DateTime.TryParseExact(released[..10], F,
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var rel))
+            launchEnd = rel.AddDays(ReleaseSettleDays).ToString(F);
+        else if (DateTime.TryParseExact(first, F, CultureInfo.InvariantCulture,
+                     DateTimeStyles.None, out var f0))
+            launchEnd = f0.AddDays(LaunchSkipDays).ToString(F);
+        return launchEnd != null && string.CompareOrdinal(launchEnd, first) > 0 ? launchEnd : first;
+    }
+
     // Id-keyed queries run in batches: the catalog's unfiltered paths pass a
     // whole game's ids (magic is 113k+), and composing those into one IN-list
     // blows SQLite's 32,766-parameter limit. Batches partition the ids, so
@@ -286,6 +305,7 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
     // is checked, and nothing is measured across a step that changed what the
     // series tracks. Null where the window has no trustworthy number.
     private const int LaunchSkipDays = 14;
+    private const int ReleaseSettleDays = 7;   // build_card_trends.RELEASE_SETTLE_DAYS
     private const double SeamMaxStep = 2.0, StepBreak = 10.0;
 
     private static HistoryChange? WindowChange(List<TrendPoint> pts, string cutoff, DateTime today)
@@ -665,8 +685,44 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
                     // the past-change sorts order by, so a sorted list always
                     // reads in order (null where the window's history can't be
                     // trusted: launch asks, the source seam, a broken series).
+                    var nightly = false;
                     if (Pr(card) == "" && trends.TryGetValue(card.Id, out var tr))
+                    {
+                        nightly = true;
                         card.TrendPct = tr.For(period)?.Pct;
+                    }
+
+                    // A card newer than the window (2026-12-01). The nightly
+                    // figure leaves a new card's launch weeks out (presale and
+                    // first-day asks: a $5 listing on a card that settles at
+                    // $0.45) and measures from the day after them, while the
+                    // line used to start at the first stored price. Half the
+                    // tiles of a new set showed a gain beside a line that fell
+                    // off a cliff, under a "PAST 6M" label on a card five
+                    // weeks old. The line now starts at the price the figure
+                    // is measured from, and the tile is told how many days
+                    // that really covers.
+                    var from = MeasuredFrom(series[0].Date, card.ReleasedOn);
+                    if (string.CompareOrdinal(from, cutoff) > 0)
+                    {
+                        var latest = series[^1];
+                        if (nightly && card.TrendPct is { } pct && pct > -100
+                            && string.CompareOrdinal(from, series[0].Date) > 0)
+                        {
+                            var line = new List<double> { latest.Price / (1 + pct / 100) };
+                            line.AddRange(series.Where(p => string.CompareOrdinal(p.Date, from) > 0)
+                                .Select(p => p.Price));
+                            if (line.Count == 1) line.Add(latest.Price);
+                            card.Sparkline = line;
+                        }
+                        if (card.TrendPct != null
+                            && DateTime.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                                DateTimeStyles.None, out var d0)
+                            && DateTime.TryParseExact(latest.Date.Length >= 10 ? latest.Date[..10] : latest.Date,
+                                "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d1)
+                            && d1 > d0)
+                            card.TrendDays = (int)(d1 - d0).TotalDays;
+                    }
                 }
             }
             var rowsFor = fcById[(card.Id, Pr(card))];

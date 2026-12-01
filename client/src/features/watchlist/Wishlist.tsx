@@ -63,7 +63,7 @@ function WishRow({ card, ownGrade, fcstLabel }: { card: Card; ownGrade: string; 
             <td className="screener__mid">
                 {sincePct != null ? <ChangePill value={sincePct} title="Change since added" /> : <span className="mono">n/a</span>}
             </td>
-            <td className="screener__mid"><ChangePill value={fcstPct} title={`${fcstLabel} model forecast`} /></td>
+            <td className="screener__mid"><ChangePill value={fcstPct} title={`Our ${fcstLabel} forecast`} /></td>
             <td className="screener__mid"><Sparkline points={card.sparkline} /></td>
             <td className="screener__actions" onClick={e => e.stopPropagation()}>
                 <BuyTcgLink productId={card.id} />
@@ -146,7 +146,7 @@ export default function Wishlist() {
                                     <th className="screener__mid">Since added</th>
                                     <th className="screener__mid"
                                         title="Our forecast for the same stretch of time as the trend chips">
-                                        {fcstLabel} fcst
+                                        Next {fcstLabel}
                                     </th>
                                     <th className="screener__mid" title="Actual price history over the selected window">
                                         Past {period.toUpperCase()}

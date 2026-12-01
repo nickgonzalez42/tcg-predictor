@@ -32,6 +32,7 @@ export type Card = {
     historyMonths?: number      // months of history, full series (confidence proxy)
     trendPct?: number           // % change across the window
     trendPeriod?: string        // normalized window this was computed for
+    trendDays?: number | null   // days the change really covers, when the card is newer than the window
     fcst6Pct?: number           // 6m forecast % change
     fcst12Pct?: number          // 12m forecast % change
     fcst12To?: number           // 12m forecast price

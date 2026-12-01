@@ -42,7 +42,7 @@ export default function CardTable({ cards, ownGrade, trend, quick }: Props) {
                         </th>
                         <th className="screener__mid"
                             title="Our forecast for the window the 1M / 6M / 1Y chips select">
-                            {fcstLabel} fcst
+                            {fcstLabel === 'EARLY' ? 'Early call' : `Next ${fcstLabel}`}
                         </th>
                         <th className="screener__mid" title="How the price really moved over the selected window">
                             Past {period.toUpperCase()}
@@ -90,7 +90,7 @@ export default function CardTable({ cards, ownGrade, trend, quick }: Props) {
                                             {isUpcoming(card.releaseDate) ? 'pre-release' : 'awaiting sales'}
                                           </span>
                                         : <>
-                                            <ChangePill value={fcstPct} title={`${fcstLabel} model forecast`} />
+                                            <ChangePill value={fcstPct} title={fcstLabel === 'EARLY' ? 'Our early estimate' : `Our ${fcstLabel} forecast`} />
                                             {card.fcstHorizon === 'launch1m' && (
                                                 <span className="early-badge"
                                                     title="Early estimate: this card is too new for our usual forecast, so this is a first guess from its set, rarity, art and the recent drift of cards like it. Good for comparing new cards, rough as a price.">

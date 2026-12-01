@@ -176,6 +176,7 @@ public static class CardExtensions
             Price = card.NearMintPrice,   // PriceCharting-backed; no stale TCGplayer fallback
             Printings = ParsePrintings(card.Printings),
             BasePrinting = card.BasePrinting,
+            ReleasedOn = card.ReleaseDate,
             PictureUrl = pictureUrl
         };
     }

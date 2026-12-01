@@ -312,7 +312,13 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         const inject = new Map<string, number>();
         for (const p of pastPicks) {
             const t = p.issuedAt ?? p.asOf;
-            if (t && p.basePrice != null && t < p.targetDate) inject.set(t, p.basePrice);
+            // Never past the last real price (2026-12-01). A series priced once
+            // a month keeps its latest point on the 1st while forecasts are
+            // made all month, so a starting price from the 3rd was appended
+            // AFTER the latest real point: the line ended on that old price
+            // and the forecast chain started from it ($5,975 on a card shown
+            // at $4,988, drawing a fall under a table that said +4%).
+            if (t && p.basePrice != null && t < p.targetDate && t <= lastDate) inject.set(t, p.basePrice);
             if (p.realizedPrice != null && p.targetDate <= lastDate)
                 inject.set(p.targetDate, p.realizedPrice);
         }
@@ -391,6 +397,10 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
                 // slots on a multi-year card; the default 0.5px minimum bar
                 // width would stop "ALL" from fitting on narrow charts.
                 minBarSpacing: 0.05,
+                // The library spaces its date labels for eight characters; ours
+                // are six ("Sep 29"). On a phone that left room for one label
+                // across a year of history (2026-12-01).
+                tickMarkMaxCharacterLength: narrow ? 6 : 8,
                 // Uniform tick labels (2026-10-01, user request): always
                 // "Sep 29". The library's default mixes "Sep", "29" and
                 // "2027" marks, which read as equal spans side by side.

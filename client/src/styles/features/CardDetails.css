@@ -631,3 +631,9 @@
     width: 34%;
   }
 }
+
+/* The card's name and price above the art where the columns stack
+   (2026-12-01; CardDetails renders this block only below 1024px). */
+.detail-head {
+  min-width: 0;
+}

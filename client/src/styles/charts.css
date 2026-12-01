@@ -228,6 +228,13 @@
   .range-tabs::-webkit-scrollbar {
     display: none;
   }
+  /* One line each (2026-12-01): in the scrolling row the tabs were squeezed
+     until "Grade 9.5" broke in two, and a clipped two-line tab at the edge
+     no longer read as something to scroll to. */
+  .grade-tabs .btn {
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
   .chart-tabs {
     gap: var(--space-10);
   }

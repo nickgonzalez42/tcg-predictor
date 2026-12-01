@@ -1,7 +1,12 @@
 /* Weekly market reports: index list + article body. */
 
+/* A reading column, centred in the page (2026-12-01): as a full-width grid
+   item with only a max-width it sat against the left edge, leaving the
+   right 40% of a desktop screen empty. */
 .reports {
   max-width: 760px;
+  width: 100%;
+  margin-inline: auto;
 }
 
 .reports__title {
@@ -289,6 +294,13 @@
 
 .report__body p {
   margin: var(--space-15) 0;
+  /* Long-form text needs air between its lines; it had the browser's
+     default, tighter than the static copy of the same page. */
+  line-height: 1.65;
+}
+
+.report__body li {
+  line-height: 1.65;
 }
 
 .report__body .report-lede {

@@ -20,7 +20,7 @@ import { GAME_LABEL } from "../../lib/games";
 
 export default function Catalog() {
     usePageMeta("Card Prices and Predictions",
-        "Browse and screen Magic, Pokémon, One Piece, Yu-Gi-Oh!, Lorcana, Digimon, and Gundam cards by price prediction, trend, and graded tier.");
+        "Browse Pokémon, Magic, Yu-Gi-Oh!, One Piece, Lorcana and seven more games by price, past change and our forecast, raw or graded.");
   const cardParams = useAppSelector(state => state.catalog);
   const marketMode = cardParams.market ?? '';
   const pre = marketMode === 'without';

@@ -89,6 +89,18 @@ public partial class CardsController(
         }
 
         await market.ApplyMarket([dto], folder);   // PriceAsOf + market context for the header
+        // A price read from PriceCharting is stored in a month bucket dated the
+        // 1st, however late in the month the page was read: the header said
+        // "as of 11/01" over a panel that said "as of 11/26" for the same
+        // $4,988.12 (2026-12-01). The crawl reads every condition off one
+        // page, so the day the graded snapshot was read is the price's date.
+        if (!nonBasePrinting
+            && dto.GradedPrices?.UpdatedAt is { Length: >= 10 } read
+            && dto.PriceAsOf is { Length: >= 10 } asOf && asOf[..10].EndsWith("-01")
+            && read[..7] == asOf[..7] && string.CompareOrdinal(read[..10], asOf[..10]) > 0
+            && await priceCharting.History.AnyAsync(h => h.Game == folder && h.ProductId == id
+                   && h.Grade == "ungraded" && h.Date == asOf && h.Source == "pricecharting"))
+            dto.PriceAsOf = read[..10];
         // An unpriced card (pre-release / not yet trading) carries its
         // launch-price estimate instead, so a direct link isn't a blank page.
         await market.ApplyPrerelease([dto], folder);

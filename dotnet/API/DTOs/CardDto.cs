@@ -42,6 +42,14 @@ public class CardDto
     public int? HistoryMonths { get; set; }        // months of history, full series (confidence proxy)
     public double? TrendPct { get; set; }          // % change across the window
     public string? TrendPeriod { get; set; }       // normalized window this was computed for
+    // Days the change above really covers, when that is less than the window:
+    // a card newer than the window (2026-12-01). Null = the whole window. The
+    // tile then reads "PAST 5W", not "PAST 6M".
+    public int? TrendDays { get; set; }
+    // The catalog's own release date for the card (not sent): where the
+    // nightly past-change figure starts measuring a new card from.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ReleasedOn { get; set; }
     public double? Fcst6Pct { get; set; }          // 6m forecast % change
     public double? Fcst12Pct { get; set; }         // 12m forecast % change
     public double? Fcst12To { get; set; }          // 12m forecast price

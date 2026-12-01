@@ -13,6 +13,7 @@ import { GAMES, GAME_LABEL } from "../../lib/games";
 import { useAppSelector } from "../../app/store/store";
 import { cardBackSrc, fallbackToCardBack } from "../../lib/cardImages";
 import { usePageMeta } from "../../lib/usePageMeta";
+import { pastSpan, pastSpanTitle } from "../../lib/trendSpan";
 import { useFetchArticlesQuery } from "../articles/articlesApi";
 import { ArticleCard } from "../articles/ArticlesPage";
 
@@ -74,6 +75,14 @@ const hzLong = (h?: string) =>
 // scene lead with its past change over the window it was picked for, and
 // the model's call for the same stretch ahead rides along as a note.
 const trendLong = (t?: string) => t === '1m' ? '1 month' : t === '6m' ? '6 month' : '1 year';
+// The band over the hero names the stretch the featured card's move covers:
+// the window, or the card's own span when it is newer than the window (the
+// line under it reads "PAST 3M", so the band must not say "6 month").
+const moveLong = (c: Card) => {
+    const d = c.trendDays;
+    if (d == null) return trendLong(c.trendPeriod);
+    return d < 14 ? `${Math.max(d, 1)} day` : d < 63 ? `${Math.round(d / 7)} week` : `${Math.round(d / 30.44)} month`;
+};
 const isFeatured = (c: Card) => c.showcase === 'featured' && c.trendPct != null;
 // A mover's headline forecast price: fcstTo at the card's own ranking horizon
 // (the hero mixes categories; tiles rank on 1m), legacy 12m field as fallback.
@@ -348,7 +357,7 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
                             textAnchor={labelAnchor}
                             style={{ opacity: 0, fill: card.trendPct! > 0 ? 'var(--up)' : 'var(--down)' }}
                         >
-                            {`${card.trendPct! > 0 ? '+' : ''}${card.trendPct!.toFixed(0)}% PAST ${(card.trendPeriod ?? '1y').toUpperCase()}`}
+                            {`${card.trendPct! > 0 ? '+' : ''}${card.trendPct!.toFixed(0)}% PAST ${pastSpan(card, '1y')}`}
                         </text>
                         <text
                             ref={labelRef}
@@ -411,12 +420,12 @@ function MoverTile({ mover, index = 0 }: { mover: Card; index?: number }) {
                             horizon={hzLabel(mover.fcstHorizon)} />
                     </span>
                     <span className="mover__market"
-                        title={`Price history over the past ${(mover.trendPeriod ?? '1y').toUpperCase()}`}>
+                        title={`Price history over the past ${pastSpanTitle(mover, '1y')}`}>
                         {mover.trendPct != null && (
                             <span className="mover__trend">
                                 <ChangePill value={mover.trendPct}
-                                    title={`Price change over the past ${(mover.trendPeriod ?? '1y').toUpperCase()}`} />
-                                <span className="mono">LAST {(mover.trendPeriod ?? '1y').toUpperCase()}</span>
+                                    title={`Price change over the past ${pastSpanTitle(mover, '1y')}`} />
+                                <span className="mono">LAST {pastSpan(mover, '1y')}</span>
                             </span>
                         )}
                         <Sparkline points={mover.sparkline} />
@@ -455,7 +464,7 @@ function HomeArticles({ game }: { game: string }) {
 
 export default function HomePage() {
     usePageMeta(undefined,
-        "Trading card price predictions powered by AI. See what Magic, Pokémon, One Piece, Yu-Gi-Oh!, Lorcana, Digimon, Gundam, and Star Wars Unlimited cards will be worth in a month, six months, or a year.");
+        "Daily trading card prices and AI price predictions for Pokémon, Magic, Yu-Gi-Oh!, One Piece, Lorcana and seven more games, with every forecast checked in public.");
     // count=24 so the per-game guarantee (gainer+loser per game) fits for all
     // eight games; the dedupe below then keeps one tile per game. Tiles show
     // the past six months (trend) next to the 1-month forecast they rank on.
@@ -517,7 +526,7 @@ export default function HomePage() {
                         <RollingText className="mono"
                             text={heroCard
                                 ? isFeatured(heroCard)
-                                    ? `${trendLong(heroCard.trendPeriod)} move · market`
+                                    ? `${moveLong(heroCard)} move · market`
                                     : `${hzLong(heroCard.fcstHorizon)} forecast · live`
                                 : 'biggest moves · live'} />
                     </div>

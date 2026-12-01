@@ -13,6 +13,7 @@ import { isUpcoming, releaseLabel } from "../../lib/release"
 import { cardBackSrc, fallbackToCardBack } from "../../lib/cardImages";
 import { isHolo, holoMove, holoLeave } from "../../lib/holo";
 import { useUserInfoQuery } from "../account/accountApi";
+import { pastSpan, pastSpanTitle } from "../../lib/trendSpan";
 
 type Props = {
     card: Card
@@ -159,13 +160,13 @@ export default function CardItem({ card, ownGrade, quick }: Props) {
                     )}
                     {!pre && (card.trendPct != null || (card.sparkline?.length ?? 0) >= 2) && (
                         <div className="card__market"
-                            title={`Price history over the past ${(card.trendPeriod ?? '1m').toUpperCase()}`}>
+                            title={`Price history over the past ${pastSpanTitle(card)}`}>
                             {card.trendPct != null && (
                                 <ChangePill value={card.trendPct}
-                                    title={`Price change over the past ${(card.trendPeriod ?? '1m').toUpperCase()}`} />
+                                    title={`Price change over the past ${pastSpanTitle(card)}`} />
                             )}
                             {card.trendPct != null && (
-                                <span className="mono">PAST {(card.trendPeriod ?? '1m').toUpperCase()}</span>
+                                <span className="mono">LAST {pastSpan(card)}</span>
                             )}
                             {(card.sparkline?.length ?? 0) >= 2 && (
                                 <Sparkline points={card.sparkline} />

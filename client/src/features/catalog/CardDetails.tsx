@@ -34,6 +34,7 @@ import { tcgBuyUrl } from "../../lib/affiliate";
 import { trackBuyClick } from "../../lib/pageview";
 import AdSlot from "../../app/shared/components/AdSlot";
 import { useColumnParallax } from "../../lib/useColumnParallax";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 
 // The stored reason leads with "Projects +X% over 12m. <Signals|Behind it|Key
 // drivers|What moves it>: ..." — the projection is already shown per cell, so
@@ -402,9 +403,9 @@ function ForecastSection({ forecasts, game, id }: {
                         );
                     })}
                     <p className="est-note why-note">
-                        Each horizon is a separate model estimate, so figures can differ
-                        between them. The range is the model's own 10th–90th percentile
-                        scenario band. Not investment advice.
+                        Each timeframe is its own forecast, so the figures can differ
+                        between them. The range is where we expect the price to land
+                        8 times in 10. Not investment advice.
                     </p>
                 </Modal>
             )}
@@ -426,6 +427,10 @@ export default function CardDetails() {
     const leftRef = useRef<HTMLDivElement>(null);
     const centerRef = useRef<HTMLDivElement>(null);
     useColumnParallax(leftRef, centerRef, [card?.id, isLoading]);
+    // Below 1024px the two columns stack, art first: the card's name and price
+    // sat a screen and a third down a phone (2026-12-01). They are rendered
+    // above the art there, and in the right column on a desktop.
+    const stacked = useMediaQuery('(max-width: 1023px)');
 
     const { data: forecastData } = useFetchCardForecastQuery(
         { game: gameId, id: cardId, printing: printing || undefined });
@@ -498,12 +503,62 @@ export default function CardDetails() {
     // rendering a blank price area over an empty chart.
     const noSales = card.price == null && gradeRows.length === 0 && !prerelease;
 
+    // The page's head: name and set line, then (for a card with a price) its
+    // printings, price and the note on a price that has not moved. One piece
+    // of markup, placed by `stacked`.
+    const titleBlock = (
+        <>
+            <h1 className="detail-center__name">{card.name}</h1>
+            {sublineParts.length > 0 && (
+                <div className="mono detail-center__subline">
+                    {sublineParts.map((part, i) => (
+                        <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>
+                    ))}
+                </div>
+            )}
+        </>
+    );
+    const priceBlock = prerelease || noSales ? null : (
+        <>
+            {card.printings && card.printings.length > 1 && (
+                <div className="printing-pills" role="group" aria-label="Printing">
+                    {card.printings.map(p => (
+                        <button key={p} type="button"
+                            className={'printing-pill' + ((printing || card.basePrinting) === p ? ' printing-pill--active' : '')}
+                            onClick={() => {
+                                const sp = new URLSearchParams(searchParams);
+                                if (p === card.basePrinting) sp.delete('printing');
+                                else sp.set('printing', p);
+                                setSearchParams(sp, { replace: true });
+                            }}>
+                            {p}
+                        </button>
+                    ))}
+                </div>
+            )}
+            {card.price != null && (
+                <div className="detail-center__pricerow">
+                    <span className="detail-center__price">{currencyFormat(card.price)}</span>
+                    {pct12 != null && <ChangePill value={pct12} title="Our 1 year forecast" />}
+                    {pct12 != null && <span className="mono">1Y</span>}
+                    <span className="price-caption">
+                        {printing ? `${printing} · market price` : 'Near Mint market price'}{card.priceAsOf ? ` · as of ${shortDate(card.priceAsOf)}` : ''}
+                    </span>
+                </div>
+            )}
+            {!printing && card.priceMovedAt && (
+                <PriceLiquidityNote key={card.id} movedAt={card.priceMovedAt} />
+            )}
+        </>
+    );
+
     return (
         <>
             <nav className="breadcrumb mono full-span">
                 {/* Bare /catalog re-picks the user's default game; ?game= pins it. */}
                 <Link to="/catalog">Catalog</Link> / <Link to={`/catalog?game=${gameId}`}>{GAME_LABEL[gameId] ?? card.game}</Link> / <span>{card.name}</span>
             </nav>
+            {stacked && <div className="detail-head full-span">{titleBlock}{priceBlock}</div>}
 
             {/* Left: card art + order ticket + prices */}
             <div className="detail-left" ref={leftRef}>
@@ -553,14 +608,7 @@ export default function CardDetails() {
 
             {/* Right: header + chart + forecast + details */}
             <div className="detail-center" ref={centerRef}>
-                <h1 className="detail-center__name">{card.name}</h1>
-                {sublineParts.length > 0 && (
-                    <div className="mono detail-center__subline">
-                        {sublineParts.map((part, i) => (
-                            <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>
-                        ))}
-                    </div>
-                )}
+                {!stacked && titleBlock}
                 {prerelease ? (
                     /* Pre-release (2026-10-10): the estimate stands where the price
                        row, chart and forecast table would be — framed in violet and
@@ -594,7 +642,7 @@ export default function CardDetails() {
                             printed stats, the history of earlier cards with the same character, and
                             its artwork. There are no sales behind it yet. Once the card starts
                             trading, its real market price and the regular forecast take over here,
-                            and this estimate is graded on the public track record. Not financial advice.
+                            and this estimate is checked on the public track record. Not financial advice.
                         </p>
                     </section>
                 ) : noSales ? (
@@ -608,35 +656,7 @@ export default function CardDetails() {
                     </section>
                 ) : (
                     <>
-                        {card.printings && card.printings.length > 1 && (
-                            <div className="printing-pills" role="group" aria-label="Printing">
-                                {card.printings.map(p => (
-                                    <button key={p} type="button"
-                                        className={'printing-pill' + ((printing || card.basePrinting) === p ? ' printing-pill--active' : '')}
-                                        onClick={() => {
-                                            const sp = new URLSearchParams(searchParams);
-                                            if (p === card.basePrinting) sp.delete('printing');
-                                            else sp.set('printing', p);
-                                            setSearchParams(sp, { replace: true });
-                                        }}>
-                                        {p}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                        {card.price != null && (
-                            <div className="detail-center__pricerow">
-                                <span className="detail-center__price">{currencyFormat(card.price)}</span>
-                                {pct12 != null && <ChangePill value={pct12} title="1 year model forecast" />}
-                                {pct12 != null && <span className="mono">1Y</span>}
-                                <span className="price-caption">
-                                    {printing ? `${printing} · market price` : 'Near Mint market price'}{card.priceAsOf ? ` · as of ${shortDate(card.priceAsOf)}` : ''}
-                                </span>
-                            </div>
-                        )}
-                        {!printing && card.priceMovedAt && (
-                            <PriceLiquidityNote key={card.id} movedAt={card.priceMovedAt} />
-                        )}
+                        {!stacked && priceBlock}
                         <section className="panel detail-panel">
                             <h4 className="mono detail-panel__title">Price history and forecast</h4>
                             <PriceHistoryChart game={gameId} id={cardId} printing={printing || undefined} forecasts={forecasts} />
@@ -672,6 +692,14 @@ export default function CardDetails() {
                                                     <div className="detail-desc"
                                                         dangerouslySetInnerHTML={{ __html: sanitizeHtml(detail.value) }} />
                                                 </td>
+                                            </tr>
+                                        ) : typeof detail.value === 'string' && /<[a-z/]/i.test(detail.value) ? (
+                                            // Attack and flavor text arrive with the same
+                                            // light markup as the description (<br>, <em>);
+                                            // shown as text it printed the tags themselves.
+                                            <tr key={index}>
+                                                <td className="mono">{detail.label}</td>
+                                                <td dangerouslySetInnerHTML={{ __html: sanitizeHtml(detail.value) }} />
                                             </tr>
                                         ) : (
                                             <tr key={index}>

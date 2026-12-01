@@ -210,7 +210,7 @@ function WeeklyChart({ pts }: { pts: Pt[] }) {
                     {pts.map((p, i) => (
                         <circle key={p.week} className="score-dot score-dot--miss" cx={x(i)} cy={yMiss(pct(p.mae))} r={3.5}
                             style={{ '--i': i } as CSSProperties}>
-                            <title>{`Week of ${fmtWeek(p.week)}: model ±${pct(p.mae).toFixed(1)}% · holding flat ±${pct(p.flat).toFixed(1)}%`}</title>
+                            <title>{`Week of ${fmtWeek(p.week)}: our forecast ±${pct(p.mae).toFixed(1)}% · assuming no change ±${pct(p.flat).toFixed(1)}%`}</title>
                         </circle>
                     ))}
                     {ticks.map(t => (
@@ -268,10 +268,10 @@ function OverTime({ weekly, weeklyEarly = [] }: { weekly: WeekScore[]; weeklyEar
             <WeeklyChart pts={pts} />
             {pts.length > 1 && (
                 <div className="glance__foot">
-                    Across the weeks shown the model's typical miss ran {gap.toFixed(1)} points from holding flat and
-                    beat it in {beatsFlat} of {pts.length}. Point calls are damped toward today's price wherever the
-                    model's edge is weak, so the two track closely; the ranges, graded above, are where the model
-                    earns its keep. Weeks with fewer than {MIN_WEEK.toLocaleString()} landed calls are left off the lines.
+                    Across the weeks shown our typical miss ran {gap.toFixed(1)} points from assuming no change and
+                    beat it in {beatsFlat} of {pts.length}. A forecast is pulled toward today's price wherever our
+                    edge is weak, so the two track closely; the ranges, checked above, are where the forecasts
+                    earn their keep. Weeks with fewer than {MIN_WEEK.toLocaleString()} landed forecasts are left off the lines.
                 </div>
             )}
 
@@ -291,9 +291,9 @@ function OverTime({ weekly, weeklyEarly = [] }: { weekly: WeekScore[]; weeklyEar
                     <WeeklyChart pts={earlyPts} />
                     <div className="glance__foot">
                         {earlyAllFlat
-                            ? "Every early estimate graded so far sat at today's price, so its typical miss is the same as holding flat. "
+                            ? "Every early estimate checked so far sat at today's price, so its typical miss is the same as assuming no change. "
                               + "Newer estimates lean on the recent drift of similar cards and come due a month after they are issued. "
-                            : `Across the weeks shown the early estimates beat holding flat in ${earlyBeatsFlat} of ${earlyPts.length}. `}
+                            : `Across the weeks shown the early estimates beat assuming no change in ${earlyBeatsFlat} of ${earlyPts.length}. `}
                         Weeks with fewer than {MIN_WEEK_EARLY} landed estimates are left off the lines.
                     </div>
                 </>
@@ -388,7 +388,7 @@ function ByTier({ models }: { models: ModelScore[] }) {
                 come from.
             </p>
             <div className="score-tier">
-                <div className="mono score-tier__head"><span>tier</span><span>inside range</span><span>typical miss</span><span>graded</span></div>
+                <div className="mono score-tier__head"><span>condition</span><span>inside range</span><span>typical miss</span><span>checked</span></div>
                 {rows.map((r, i) => (
                     <div className="score-tier__row" key={r.key} style={{ '--i': i } as CSSProperties}>
                         <span className="score-tier__label">{r.label}</span>

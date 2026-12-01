@@ -396,6 +396,20 @@
 
 /* --- Mobile (4-col grid): movers 2-up small, steps stacked. */
 @media (max-width: 767px) {
+  /* The hero's band on a phone (2026-12-01): "Featured Pokémon cards" and
+     its rolling label did not fit on one line, so the title broke in two
+     and the label ran out of the panel's right edge. The label takes its
+     own line under the title. */
+  .hero__panel .band {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .hero__panel .band .roll {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+
   .hero__title {
     font-size: 44px;
   }

@@ -38,8 +38,17 @@ const SVG_ATTRS = new Set([
     'paint-order', 'stroke-linejoin',
     // The set articles' comparison chart: a dotted forecast segment.
     'stroke-dasharray', 'stroke-linecap',
+    // The hero's headline lines carry their measured width (2026-12-01), so
+    // a fallback font is squeezed to fit instead of running over the art.
+    'textlength', 'lengthadjust',
 ]);
 const SVG_VALUE = /^[\w\s.,#()%:/+-]*$/;
+// font-family alone may quote its names ('Big Shoulders Display', Impact):
+// the general pattern has no quote in it, so the attribute used to be dropped
+// whole and the hero's headline fell back to the page font, far wider than
+// the one it was measured in, and ran across the card art (2026-12-01). A
+// single quote cannot close the double-quoted attribute it is written into.
+const FONT_VALUE = /^[\w\s,'-]*$/;
 
 const escapeHtml = (s: string) =>
     s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -79,8 +88,9 @@ function keptAttrs(el: Element, report: boolean): string {
     if (REPORT_SVG.has(tag)) {
         for (const name of el.getAttributeNames()) {
             const value = el.getAttribute(name) ?? '';
-            if (SVG_ATTRS.has(name.toLowerCase()) && SVG_VALUE.test(value)
-                && !/url/i.test(value))
+            const lower = name.toLowerCase();
+            const pattern = lower === 'font-family' ? FONT_VALUE : SVG_VALUE;
+            if (SVG_ATTRS.has(lower) && pattern.test(value) && !/url/i.test(value))
                 out += ` ${name}="${escapeHtml(value)}"`;   // original name: viewBox is case-sensitive
         }
     }
