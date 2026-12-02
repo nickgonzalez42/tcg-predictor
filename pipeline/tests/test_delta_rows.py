@@ -113,6 +113,9 @@ class ChangeLog(unittest.TestCase):
               PRIMARY KEY (game, product_id, variant, condition, bucket_date)) WITHOUT ROWID;
             CREATE TABLE tcg_sales_scan (game TEXT NOT NULL, product_id INTEGER NOT NULL, fetched_at TEXT,
               PRIMARY KEY (game, product_id));
+            CREATE TABLE graded_crawled (game TEXT NOT NULL, product_id INTEGER NOT NULL, crawled_at TEXT,
+              PRIMARY KEY (game, product_id));
+            INSERT INTO graded_crawled VALUES ('magic', 1, '2026-11-01T09:00:00+00:00');
             INSERT INTO tcg_nm_history VALUES ('magic', 1, '', '2026-11-01', 5.0);
             INSERT INTO tcg_sales_scan VALUES ('magic', 1, 'a');""")
         conn.commit()
@@ -137,9 +140,14 @@ class ChangeLog(unittest.TestCase):
         x.close()
         return out
 
-    def test_a_table_with_no_cursor_waits_for_a_full_push(self):
+    def test_a_table_with_no_cursor_waits_for_a_full_push_alone(self):
+        # The three big tables have no change log here. The two that keep a
+        # rowid still ship: one table without a mark must not hold the rest.
         dx.write_state({t: 0 for t in dx.TABLES}, "test")
-        self.assertEqual(dx.stage(), 4)
+        self.assertEqual(dx.stage(), 0)
+        self.assertEqual(self.staged(), {
+            "graded_crawled": [("magic", 1, "2026-11-01T09:00:00+00:00")],
+            "tcg_sales_scan": [("magic", 1, "a")]})
         dx.capture()
         self.assertEqual(dx.mark_full(), 1)                      # marks are not adopted without one
 
@@ -155,10 +163,16 @@ class ChangeLog(unittest.TestCase):
         self.write("UPDATE tcg_nm_history SET price = 5.5 WHERE date = '2026-11-01'")
         self.write("INSERT INTO graded_price_history VALUES ('magic', 1, '', 'psa10', '2026-11-01', 90.0)")
         self.write("INSERT OR REPLACE INTO tcg_sales_scan VALUES ('magic', 1, 'b')")
+        # The page was read again and nothing on it had changed: no price row
+        # is written, and the read date still has to reach the server.
+        self.write("INSERT OR REPLACE INTO graded_crawled VALUES ('magic', 1, '2026-11-28T09:00:00+00:00')")
+        self.write("INSERT OR REPLACE INTO graded_crawled VALUES ('magic', 2, '2026-11-28T09:01:00+00:00')")
         self.assertEqual(dx.stage(), 0)
         self.assertEqual(self.staged(), {
             "tcg_nm_history": [("magic", 1, "", "2026-11-01", 5.5), ("magic", 1, "", "2026-11-02", 6.5)],
             "graded_price_history": [("magic", 1, "", "psa10", "2026-11-01", 90.0)],
+            "graded_crawled": [("magic", 1, "2026-11-28T09:00:00+00:00"),
+                               ("magic", 2, "2026-11-28T09:01:00+00:00")],
             "tcg_sales_scan": [("magic", 1, "b")],
             "tcg_sales_history": []})
         self.assertEqual(dx.mark(), 0)
@@ -223,6 +237,35 @@ class Graded(unittest.TestCase):
 
 
 class Stage(unittest.TestCase):
+    def test_a_table_new_to_the_list_does_not_hold_the_others_back(self):
+        tmp = tempfile.mkdtemp()
+        src = os.path.join(tmp, "pc.db")
+        conn = sqlite3.connect(src)
+        for t in dx.TABLES:
+            conn.execute(f"CREATE TABLE {t} (k INTEGER)")
+            conn.executemany(f"INSERT INTO {t} VALUES (?)", [(i,) for i in range(5)])
+        conn.commit()
+        conn.close()
+        old = (dx.PC_DB, dx.EXTRAS_DB, dx.STATE)
+        dx.PC_DB, dx.EXTRAS_DB, dx.STATE = src, os.path.join(tmp, "x.db"), os.path.join(tmp, "s.json")
+        try:
+            # The state file predates graded_crawled joining TABLES.
+            dx.write_state({t: 2 for t in dx.TABLES if t != "graded_crawled"}, "test")
+            self.assertEqual(dx.stage(), 0)
+            x = sqlite3.connect(dx.EXTRAS_DB)
+            staged = dict(x.execute("SELECT tbl, n FROM meta"))
+            x.close()
+            self.assertEqual(staged, {t: 3 for t in dx.TABLES if t != "graded_crawled"})
+            dx.mark()
+            self.assertNotIn("graded_crawled", dx.read_state())    # still waiting for its mark
+            dx.set_marks(["graded_crawled=4"])                     # the hand repair gives it one
+            self.assertEqual(dx.stage(), 0)
+            x = sqlite3.connect(dx.EXTRAS_DB)
+            self.assertEqual(x.execute("SELECT k FROM x_graded_crawled").fetchall(), [(4,)])
+            x.close()
+        finally:
+            dx.PC_DB, dx.EXTRAS_DB, dx.STATE = old
+
     def test_an_oversized_table_waits_alone(self):
         tmp = tempfile.mkdtemp()
         src = os.path.join(tmp, "pc.db")
@@ -243,7 +286,7 @@ class Stage(unittest.TestCase):
             staged = dict(x.execute("SELECT tbl, n FROM meta"))
             x.close()
             self.assertEqual(staged, {"tcg_nm_history": 3, "graded_price_history": 3,
-                                      "tcg_sales_scan": 3})
+                                      "graded_crawled": 3, "tcg_sales_scan": 3})
             dx.mark()
             marks = dx.read_state()
             self.assertEqual(marks["tcg_nm_history"], 5)

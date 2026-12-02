@@ -47,7 +47,7 @@ DISK_LOW_GB = 5
 FAULTS = [
     (re.compile(r"FAILED|^✗ |rc=[1-9]\d* "), "A step failed"),
     (re.compile(r"non-fatal error"), "A step hit an error and was skipped"),
-    (re.compile(r"not shipped tonight"), "Data was held back from the site"),
+    (re.compile(r"not shipped tonight|waits for a full push"), "Data was held back from the site"),
     (re.compile(r"CLI failed|CLI exit \d|bad JSON|no JSON in reply"),
      "The article writer failed, so that text is fill-in"),
     (re.compile(r"ran \d+ words against"), "A written section ran too long and was dropped"),

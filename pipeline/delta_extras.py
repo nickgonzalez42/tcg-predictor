@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The nightly delta's second half: daily prices, graded crawl rows, sales counts.
+"""The nightly delta's second half: daily prices, graded crawl rows and read dates, sales counts.
 
 build_unified_history.py stages the night's changes to price_history_unified
 (and the match rows) in unified_delta.db, and push_data.sh applies that on the
@@ -53,8 +53,14 @@ PENDING = os.path.join(BASE, "ml_data", "delta_extras_pending.json")
 
 # Every table of pricecharting.db the site reads that the unified delta does
 # not carry. Sales ride in every condition: the card page's "copies sold"
-# line adds the other four to the Near Mint count.
-TABLES = ("tcg_nm_history", "graded_price_history", "tcg_sales_scan", "tcg_sales_history")
+# line adds the other four to the Near Mint count. graded_crawled is the day
+# each card's PriceCharting page was last READ: the card page dates a graded
+# price by it, so an unchanged price still shows how fresh it is. Until
+# 2026-12-01 it only reached the server on a full push (a rowid table, one
+# small row per page read; it sits before the sales tables so the cap never
+# holds it back behind them).
+TABLES = ("tcg_nm_history", "graded_price_history", "graded_crawled",
+          "tcg_sales_scan", "tcg_sales_history")
 READ_STEP = 200_000    # rowids per read: short shared locks next to a crawl
 # The server's database runs a rollback journal, where a writer shuts readers
 # out from the moment its page cache overflows until it commits. Each new row
@@ -99,6 +105,11 @@ def install(conn, tables=TABLES):
     -> the tables it set up."""
     done = []
     for t in tables:
+        # A table this file does not have (an old copy, a test fixture) has
+        # nothing to log; without this its empty key list was a syntax error.
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                            (t,)).fetchone():
+            continue
         if has_rowid(conn, t) or has_log(conn, t):
             continue
         keys = key_cols(conn, t)
@@ -165,17 +176,23 @@ def stage():
     marks = read_state()
     src = source()
     upto = high_marks(src)
+    # A table with no usable mark waits ALONE too. It used to stop the whole
+    # file, so one table new to TABLES (or rebuilt without its change log)
+    # would have held the daily prices back with it.
+    ready = []
     for t in TABLES:
         if t not in marks or upto[t] is None or upto[t] < marks[t]:
-            print(f"delta extras: {t} has no usable mark (table rebuilt?); waiting for a full push")
-            return 4
+            print(f"delta extras: {t} has no usable mark (new here, or rebuilt?); "
+                  f"it waits for a full push")
+        else:
+            ready.append(t)
     # The cap is spent in TABLES order, the daily prices first and the sales
     # counts last, and a table whose backlog does not fit waits for the full
     # push ALONE. It used to be all or nothing: from 2026-11-20 the all-day
     # sales crawl rewrote millions of sales rows a day, the sum went over the
     # cap, and on two nights of four the daily prices did not ship either.
     ship, room = [], MAX_ROWS
-    for t in TABLES:
+    for t in ready:
         behind = upto[t] - marks[t]
         if behind <= room:
             ship.append(t)
