@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createChart, AreaSeries, LineSeries, ColorType, LineStyle } from "lightweight-charts";
-import type { ISeriesApi, SeriesType, Time, ISeriesPrimitive, SeriesAttachedParameter, IPrimitivePaneView, IPrimitivePaneRenderer } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, SeriesType, Time, ISeriesPrimitive, SeriesAttachedParameter, IPrimitivePaneView, IPrimitivePaneRenderer } from "lightweight-charts";
 import { useFetchCardHistoryQuery, useFetchCardForecastHistoryQuery } from "./catalogApi";
 import type { Forecast, PastForecast } from "../../app/models/card";
 import { GRADE_TIERS, GRADE_TIER_LABEL } from "../watchlist/grades";
@@ -384,6 +384,19 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         })();
         const border = v('--border', '#2e3a52');
 
+        // A date label is centred on its tick, so one closer to the plot's
+        // left edge than half its own width is cut by that edge ("an 1" for
+        // "Jan 1" on a phone, 2026-12-02). In the view the chart opens on,
+        // such a label is left out. The stretch of days it covers is measured
+        // once, at the first paint (`made` is the chart, which exists by
+        // then), and kept: the library keeps each label's text after asking
+        // for it, so a rule that followed the pan would blank every label
+        // that entered from the left. (Clearing the kept text by re-applying
+        // the time scale's options resets the view; tried and dropped.)
+        let made: IChartApi | null = null;
+        const LABEL_ROOM = 20;
+        let cutFrom: string | null = null, cutTo = '';
+
         const chart = createChart(el, {
             height: narrow ? 320 : 340,
             autoSize: true,
@@ -413,9 +426,19 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
                 // "2027" marks, which read as equal spans side by side.
                 // No dates under the forecast stretch (2026-11-08): its dots
                 // are spread evenly, not by time, and each carries its label.
-                tickMarkFormatter: (t: Time) => String(t) > lastDate ? '' :
-                    new Date(String(t) + 'T00:00:00Z').toLocaleDateString('en-US',
-                        { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+                tickMarkFormatter: (t: Time) => {
+                    const day = String(t);
+                    if (day > lastDate) return '';
+                    if (cutFrom === null && made) {
+                        const ts = made.timeScale();
+                        const left = ts.coordinateToTime(0), room = ts.coordinateToTime(LABEL_ROOM);
+                        cutFrom = left ? String(left) : '';
+                        cutTo = left && room ? String(room) : '';
+                    }
+                    if (cutFrom && day >= cutFrom && day < cutTo) return '';
+                    return new Date(String(t) + 'T00:00:00Z').toLocaleDateString('en-US',
+                        { month: 'short', day: 'numeric', timeZone: 'UTC' });
+                },
             },
             // Zoom is a first-class control (2026-08-22): wheel zooms around
             // the cursor, pinch zooms on touch, horizontal drag pans. Vertical
@@ -423,6 +446,7 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
             handleScroll: { pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false, mouseWheel: false },
             handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
         });
+        made = chart;
         seriesByKey.current = {};
         const cleanups: (() => void)[] = [];
         const track = (key: string, s: ISeriesApi<SeriesType>) =>
@@ -985,6 +1009,7 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
             if (!r) return;
             savedRange.current = { from: r.from, to: r.to };
             settleSoon(String(r.from), String(r.to));
+
             if (!historySeries) return;
             const span = (Date.parse(String(r.to)) - Date.parse(String(r.from))) / 86400e3;
             const want = tierFor(span);

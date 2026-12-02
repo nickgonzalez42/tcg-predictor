@@ -113,7 +113,7 @@ export default function CardItem({ card, ownGrade, quick }: Props) {
                 {/* Title + set at the top of the body; price row + footer sit at
                     the bottom (card__main is pushed down). */}
                 <div className="card__head">
-                    <Link className="card__title" to={detailPath} style={{ display: 'block' }}>{card.name}</Link>
+                    <Link className="card__title" to={detailPath}>{card.name}</Link>
                     {card.setName && (
                         <div className="card__set">
                             {card.setName}

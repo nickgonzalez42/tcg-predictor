@@ -17,6 +17,14 @@
   margin: 0 0 var(--space-40);
 }
 
+@media (max-width: 767px) {
+  .reports__sub {
+    margin-bottom: var(--space-25);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+}
+
 /* Each kind leads with one full card; the rest live in the archive rail
    below it (2026-10-30). Sections carry real air between them so the two
    kinds read as separate shelves rather than one long column. */

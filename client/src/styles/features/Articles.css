@@ -54,6 +54,29 @@ a.articles__game:hover {
   cursor: pointer;
 }
 
+/* Phones: the twelve game chips are one row to swipe, not five wrapped rows. */
+@media (max-width: 767px) {
+  .articles__chips {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0 calc(-1 * var(--container-pad));
+    padding: 2px var(--container-pad);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .articles__chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .articles__chip {
+    flex: none;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+}
+
 .articles__chip:hover {
   color: var(--text);
   border-color: var(--text-muted);

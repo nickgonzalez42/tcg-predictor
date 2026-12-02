@@ -14,6 +14,14 @@
   row-gap: var(--space-40);
 }
 
+/* Phones show two small tiles per row (CardItem.css); the rows sit as close
+   as the columns do. */
+@media (max-width: 767px) {
+  .product-grid {
+    row-gap: 16px;
+  }
+}
+
 .filters {
   grid-column: span 3;
   margin-top: var(--space-50);

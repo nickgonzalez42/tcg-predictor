@@ -163,6 +163,13 @@
     font-size: 8px;
   }
 
+  /* A thumb-sized target around the 28px mark. */
+  .gamepick__mark::before {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+
   .gamepick__menu {
     left: auto;
     right: 0;

@@ -428,6 +428,43 @@
     --per: 1;
     --car-gap: 16px;
   }
+
+  /* The two hero buttons: one above the other at one width (2026-12-02;
+     they were two different widths with a ragged right side). */
+  .hero__copy .btn-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-10);
+  }
+
+  .hero__copy .btn-group .btn {
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* Latest articles: one row to swipe instead of three screens to scroll.
+     The row runs to the screen's edges and the next card shows its side, so
+     it reads as a row. */
+  .reports__list.home__articles {
+    display: flex;
+    gap: 12px;
+    margin: 0 calc(-1 * var(--container-pad));
+    padding: 0 var(--container-pad);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-left: var(--container-pad);
+    scrollbar-width: none;
+  }
+
+  .reports__list.home__articles::-webkit-scrollbar {
+    display: none;
+  }
+
+  .reports__list.home__articles > .reports__item {
+    flex: 0 0 86%;
+    scroll-snap-align: start;
+  }
 }
 
 /* Past-movement readout beside the mover sparkline (mirrors catalog tiles). */

@@ -25,6 +25,18 @@
   color: var(--text);
 }
 
+/* Touch: each link is a 36px-tall target instead of a 13px line of text. */
+@media (hover: none) and (pointer: coarse) {
+  .site-footer__links {
+    gap: 0 var(--space-20);
+  }
+
+  .site-footer__links a {
+    display: inline-block;
+    padding: 11px 0;
+  }
+}
+
 /* Clear the fixed market crawl on pages that show it. */
 .has-ticker .site-footer {
   padding-bottom: calc(var(--space-10) + var(--ticker-h));

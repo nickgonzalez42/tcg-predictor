@@ -50,8 +50,11 @@ function WishRow({ card, ownGrade, fcstLabel }: { card: Card; ownGrade: string; 
                     onClick={e => e.stopPropagation()}>
                     {card.name}
                 </Link>
+                {/* Below 1024px the Set / Rarity column goes and its line
+                    sits here, as in the positions table (Wishlist.css). */}
+                <div className="mono screener__set-inline">{[card.setName, card.rarity].filter(Boolean).join(' · ')}</div>
             </td>
-            <td><span className="mono">{[card.setName, card.rarity].filter(Boolean).join(' · ')}</span></td>
+            <td className="screener__set-col"><span className="mono">{[card.setName, card.rarity].filter(Boolean).join(' · ')}</span></td>
             <td className="screener__mid">
                 <span className="mono">{card.watchedSince ? shortDate(card.watchedSince) : 'n/a'}</span>
             </td>
@@ -132,12 +135,12 @@ export default function Wishlist() {
             ) : data && data.items.length > 0 ? (
                 <UpdatingList updating={updating}>
                     <div className="screener-wrap">
-                        <table className="screener">
+                        <table className="screener screener--watch">
                             <thead>
                                 <tr>
                                     <th aria-label="Card image" />
                                     <th>Card</th>
-                                    <th>Set / Rarity</th>
+                                    <th className="screener__set-col">Set / Rarity</th>
                                     <th className="screener__mid">Watching since</th>
                                     <th className="screener__num">Watching at</th>
                                     <th className="screener__num">

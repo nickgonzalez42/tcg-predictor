@@ -202,6 +202,7 @@
 /* Past-forecast view picker on its own legend row: latest per timeframe
    (default) or every matured forecast of one category. */
 .chart-pastview {
+  max-width: 100%;   /* a 320px phone: the longest option ran past the panel */
   padding: var(--space-5) var(--space-10);
   border: 1px solid var(--border);
   border-radius: var(--radius);

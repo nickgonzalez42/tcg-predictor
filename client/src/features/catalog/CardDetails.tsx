@@ -498,8 +498,8 @@ export default function CardDetails() {
     const noSales = card.price == null && gradeRows.length === 0 && !prerelease;
 
     // The page's head: name and set line, then (for a card with a price) its
-    // printings, price and the note on a price that has not moved. One piece
-    // of markup, placed by `stacked`.
+    // printings, price and the note on a price that has not moved. Named
+    // pieces, placed by `stacked` (see the return).
     const titleBlock = (
         <>
             <h1 className="detail-center__name">{card.name}</h1>
@@ -512,39 +512,90 @@ export default function CardDetails() {
             )}
         </>
     );
-    const priceBlock = prerelease || noSales ? null : (
-        <>
-            {card.printings && card.printings.length > 1 && (
-                <div className="printing-pills" role="group" aria-label="Printing">
-                    {card.printings.map(p => (
-                        <button key={p} type="button"
-                            className={'printing-pill' + ((printing || card.basePrinting) === p ? ' printing-pill--active' : '')}
-                            onClick={() => {
-                                const sp = new URLSearchParams(searchParams);
-                                if (p === card.basePrinting) sp.delete('printing');
-                                else sp.set('printing', p);
-                                setSearchParams(sp, { replace: true });
-                            }}>
-                            {p}
-                        </button>
-                    ))}
-                </div>
-            )}
-            {card.price != null && (
-                <div className="detail-center__pricerow">
-                    <span className="detail-center__price">{currencyFormat(card.price)}</span>
-                    {pct12 != null && <ChangePill value={pct12} title="Our 1 year forecast" />}
-                    {pct12 != null && <span className="mono">1Y</span>}
-                    <span className="price-caption">
-                        {printing ? `${printing} · market price` : 'Near Mint market price'}{card.priceAsOf ? ` · as of ${shortDate(card.priceAsOf)}` : ''}
-                    </span>
-                </div>
-            )}
-            {!printing && card.priceMovedAt && (
-                <PriceLiquidityNote key={card.id} movedAt={card.priceMovedAt} />
-            )}
-        </>
+    const priced = !(prerelease || noSales);
+    const printingPills = priced && card.printings && card.printings.length > 1 ? (
+        <div className="printing-pills" role="group" aria-label="Printing">
+            {card.printings.map(p => (
+                <button key={p} type="button"
+                    className={'printing-pill' + ((printing || card.basePrinting) === p ? ' printing-pill--active' : '')}
+                    onClick={() => {
+                        const sp = new URLSearchParams(searchParams);
+                        if (p === card.basePrinting) sp.delete('printing');
+                        else sp.set('printing', p);
+                        setSearchParams(sp, { replace: true });
+                    }}>
+                    {p}
+                </button>
+            ))}
+        </div>
+    ) : null;
+    const priceRow = priced && card.price != null ? (
+        <div className="detail-center__pricerow">
+            <span className="detail-center__price">{currencyFormat(card.price)}</span>
+            {pct12 != null && <ChangePill value={pct12} title="Our 1 year forecast" />}
+            {pct12 != null && <span className="mono">1Y</span>}
+            <span className="price-caption">
+                {printing ? `${printing} · market price` : 'Near Mint market price'}{card.priceAsOf ? ` · as of ${shortDate(card.priceAsOf)}` : ''}
+            </span>
+        </div>
+    ) : null;
+    const liquidityNote = priced && !printing && card.priceMovedAt
+        ? <PriceLiquidityNote key={card.id} movedAt={card.priceMovedAt} />
+        : null;
+
+    // The left column's pieces, named so the stacked layout (below 1024px)
+    // can place each one on its own (2026-12-02).
+    const art = (
+        <img
+            className="detail-left__img"
+            src={card.pictureUrl}
+            alt={card.name}
+            onError={e => fallbackToCardBack(e, card.game, card.cardType)}
+        />
     );
+    const buy = tcgBuyUrl(cardId) ? (
+        <div className="buy-tcg">
+            {/* rel=sponsored: affiliate links must be marked for
+                crawlers; the visible disclosure covers the FTC. */}
+            <a className="btn btn--block" href={tcgBuyUrl(cardId)!}
+                target="_blank" rel="sponsored noopener"
+                onClick={() => trackBuyClick(cardId)}
+                onAuxClick={e => { if (e.button === 1) trackBuyClick(cardId); }}>
+                Buy on TCGplayer ↗
+            </a>
+            <div className="buy-tcg__disclosure mono">
+                Affiliate link; CardStock may earn a commission.
+            </div>
+        </div>
+    ) : null;
+    const ticket = <OrderTicket game={gameId} productId={cardId} printing={printing} psa10={g?.psa10} />;
+    const allPrices = gradeRows.length > 0 ? (
+        <div className="panel detail-panel">
+            <h4 className="mono detail-panel__title">All prices</h4>
+            {/* No one date for the panel: every price has the day
+                it was last read beside it (the user, 2026-12-01). */}
+            <table className="detail-table detail-table--dated">
+                {gradeRows.some(r => r.asOf) && (
+                    <thead>
+                        <tr>
+                            <th />
+                            <th className="mono">Last read</th>
+                            <th className="mono">Price</th>
+                        </tr>
+                    </thead>
+                )}
+                <tbody>
+                    {gradeRows.map((r, i) => (
+                        <tr key={i}>
+                            <td>{r.label}</td>
+                            <td className="mono detail-table__asof">{r.asOf ? shortDate(r.asOf) : ''}</td>
+                            <td className="detail-table__price">{currencyFormat(r.value)}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    ) : null;
 
     return (
         <>
@@ -552,60 +603,34 @@ export default function CardDetails() {
                 {/* Bare /catalog re-picks the user's default game; ?game= pins it. */}
                 <Link to="/catalog">Catalog</Link> / <Link to={`/catalog?game=${gameId}`}>{GAME_LABEL[gameId] ?? card.game}</Link> / <span>{card.name}</span>
             </nav>
-            {stacked && <div className="detail-head full-span">{titleBlock}{priceBlock}</div>}
-
-            {/* Left: card art + order ticket + prices */}
-            <div className="detail-left" ref={leftRef}>
-                <img
-                    className="detail-left__img"
-                    src={card.pictureUrl}
-                    alt={card.name}
-                    onError={e => fallbackToCardBack(e, card.game, card.cardType)}
-                />
-                {tcgBuyUrl(cardId) && (
-                    <div className="buy-tcg">
-                        {/* rel=sponsored: affiliate links must be marked for
-                            crawlers; the visible disclosure covers the FTC. */}
-                        <a className="btn btn--block" href={tcgBuyUrl(cardId)!}
-                            target="_blank" rel="sponsored noopener"
-                            onClick={() => trackBuyClick(cardId)}
-                            onAuxClick={e => { if (e.button === 1) trackBuyClick(cardId); }}>
-                            Buy on TCGplayer ↗
-                        </a>
-                        <div className="buy-tcg__disclosure mono">
-                            Affiliate link; CardStock may earn a commission.
+            {/* Below 1024px the columns stack. The art sits beside the price and
+                the buy button instead of filling the first screen, so the chart
+                starts on it (2026-12-02); the order ticket and the price table
+                follow the forecast (see the center column). */}
+            {stacked && (
+                <div className="detail-head full-span">
+                    {titleBlock}
+                    <div className="detail-hero">
+                        {art}
+                        <div className="detail-hero__side">
+                            {printingPills}
+                            {priceRow}
+                            {buy}
                         </div>
                     </div>
-                )}
-                <OrderTicket game={gameId} productId={cardId} printing={printing} psa10={g?.psa10} />
-                {gradeRows.length > 0 && (
-                    <div className="panel detail-panel">
-                        <h4 className="mono detail-panel__title">All prices</h4>
-                        {/* No one date for the panel: every price has the day
-                            it was last read beside it (the user, 2026-12-01). */}
-                        <table className="detail-table detail-table--dated">
-                            {gradeRows.some(r => r.asOf) && (
-                                <thead>
-                                    <tr>
-                                        <th />
-                                        <th className="mono">Last read</th>
-                                        <th className="mono">Price</th>
-                                    </tr>
-                                </thead>
-                            )}
-                            <tbody>
-                                {gradeRows.map((r, i) => (
-                                    <tr key={i}>
-                                        <td>{r.label}</td>
-                                        <td className="mono detail-table__asof">{r.asOf ? shortDate(r.asOf) : ''}</td>
-                                        <td className="detail-table__price">{currencyFormat(r.value)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </div>
+                    {liquidityNote}
+                </div>
+            )}
+
+            {/* Left (desktop): card art + order ticket + prices */}
+            {!stacked && (
+                <div className="detail-left" ref={leftRef}>
+                    {art}
+                    {buy}
+                    {ticket}
+                    {allPrices}
+                </div>
+            )}
 
             {/* Right: header + chart + forecast + details */}
             <div className="detail-center" ref={centerRef}>
@@ -657,7 +682,7 @@ export default function CardDetails() {
                     </section>
                 ) : (
                     <>
-                        {!stacked && priceBlock}
+                        {!stacked && <>{printingPills}{priceRow}{liquidityNote}</>}
                         <section className="panel detail-panel">
                             <h4 className="mono detail-panel__title">Price history and forecast</h4>
                             <PriceHistoryChart game={gameId} id={cardId} printing={printing || undefined} forecasts={forecasts} />
@@ -673,9 +698,11 @@ export default function CardDetails() {
                         ) : (
                             <ForecastSection forecasts={forecasts} game={gameId} id={cardId} />
                         )}
-                        <SalesSection game={gameId} id={cardId} printing={printing || undefined} />
                     </>
                 )}
+                {stacked && allPrices}
+                {stacked && ticket}
+                {priced && <SalesSection game={gameId} id={cardId} printing={printing || undefined} />}
                 {cardDetails.length > 0 && (
                     <div className="panel detail-panel">
                         <h4 className="mono detail-panel__title">Details</h4>

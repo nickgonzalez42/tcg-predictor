@@ -188,6 +188,14 @@
   transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
 }
 
+/* A finger needs more than the 28px a pointer does. */
+@media (hover: none) and (pointer: coarse) {
+  .score-tab {
+    height: 36px;
+    padding: 0 14px;
+  }
+}
+
 .score-tab:hover {
   border-color: var(--brand);
   color: var(--text);
@@ -539,13 +547,15 @@
   gap: var(--space-25);
 }
 
-.score-method h3 {
+.score-method h3,
+.score-method__cols h3 {
   font-size: 15px;
   margin: 0 0 var(--space-5);
   color: var(--brand);
 }
 
-.score-method p {
+.score-method p,
+.score-method__cols p {
   margin: 0;
   font-size: 13.5px;
   line-height: 1.55;
@@ -580,8 +590,23 @@
     font-size: 34px;
   }
 
+  /* Two tiles a row (2026-12-02; four full-width tiles took a whole screen
+     before the first chart). */
   .score-tiles {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-10);
+  }
+
+  .score-tile {
+    padding: var(--space-15);
+  }
+
+  .score-tile .glance__big {
+    font-size: 30px;
+  }
+
+  .score-method__cols {
+    gap: var(--space-20);
   }
 
   .score-heat {

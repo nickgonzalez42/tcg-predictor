@@ -17,8 +17,11 @@ export default function LoginForm() {
     const [login, { isLoading }] = useLoginMutation();
     const [fetchUserInfo] = useLazyUserInfoQuery();
     const location = useLocation();
+    // Errors wait for the first Sign in (2026-12-02). With 'onTouched', a
+    // visitor sent here from /portfolio or /scan was greeted by a red "Invalid
+    // email address": the redirect blurs the autofocused, still empty field.
     const { register, handleSubmit, formState: { errors } } = useForm<LoginSchema>({
-        mode: 'onTouched',
+        mode: 'onSubmit',
         resolver: zodResolver(loginSchema)
     });
     const navigate = useNavigate();

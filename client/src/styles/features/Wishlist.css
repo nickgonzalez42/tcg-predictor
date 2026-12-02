@@ -36,3 +36,98 @@
 .own-form .field-label {
   margin-bottom: 0;   /* .field's own 5px gap separates label from input */
 }
+
+/* The set line under a watched card's name: shown only where the Set /
+   Rarity column is dropped (below). */
+.screener__set-inline {
+  display: none;
+}
+
+/* Tablet and phone (2026-12-02): the watchlist follows the positions table
+   (Portfolio.css, the user's 2026-10-25 scheme). Every figure stays and the
+   table scrolls sideways with the thumb and the card name pinned on the left.
+   Before, the Set / Rarity column wrapped to seven lines and pushed the price
+   off the screen with nothing to show there was more. Its text moves under
+   the name, where the positions table carries it. */
+@media (max-width: 1023px) {
+  .screener-wrap:has(> .screener--watch) {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  .screener--watch {
+    min-width: 720px;
+  }
+
+  .screener--watch .screener__set-col {
+    display: none;
+  }
+
+  .screener--watch .screener__set-inline {
+    display: block;
+  }
+
+  .screener--watch th:nth-child(1),
+  .screener--watch td:nth-child(1),
+  .screener--watch th:nth-child(2),
+  .screener--watch td:nth-child(2) {
+    position: sticky;
+    z-index: 2;
+    background: var(--bg);
+  }
+
+  .screener--watch th:nth-child(1),
+  .screener--watch td:nth-child(1) {
+    left: 0;
+    min-width: 60px;
+  }
+
+  .screener--watch th:nth-child(2),
+  .screener--watch td:nth-child(2) {
+    left: 60px;
+    max-width: 180px;
+    box-shadow: 8px 0 10px -8px rgba(0, 0, 0, 0.55);
+  }
+
+  .screener--watch .screener__row:hover td:nth-child(1),
+  .screener--watch .screener__row:hover td:nth-child(2) {
+    background: var(--surface-2);
+  }
+
+  .screener--watch td:nth-child(2) .screener__name,
+  .screener--watch td:nth-child(2) .mono {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 767px) {
+  .screener--watch td:nth-child(1) {
+    padding-left: 8px;
+    padding-right: 6px;
+    min-width: 44px;
+  }
+
+  .screener--watch th:nth-child(1) {
+    min-width: 44px;
+  }
+
+  .screener--watch td:nth-child(1) .screener__thumb {
+    width: 26px;
+    height: 36px;
+  }
+
+  .screener--watch th:nth-child(2),
+  .screener--watch td:nth-child(2) {
+    left: 44px;
+    max-width: 140px;
+  }
+
+  .screener--watch th,
+  .screener--watch td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
