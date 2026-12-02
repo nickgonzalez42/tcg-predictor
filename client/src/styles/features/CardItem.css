@@ -233,17 +233,13 @@
   flex-wrap: wrap;
 }
 
-/* Tablet (8-col grid): 2 tiles per row; mobile (4-col): 1 per row. */
+/* Phones and tablets: a small tile two grid columns wide (2026-12-02), so two
+   per row on a phone (4-col grid) and four on a tablet (8-col). One tile per
+   row made each card fill a phone screen and a 24-card page run 20,000px; two
+   per row on a tablet made each tile 350 to 480px wide. The tile is the same,
+   set smaller: tighter padding, a two-line name, the past-move line on one
+   row. */
 @media (max-width: 1023px) {
-  .card {
-    grid-column: span 4;
-  }
-}
-
-/* Phones: two tiles per row (2026-12-02). One tile per row made each card
-   fill a screen and a 24-card page run 20,000px. The tile is the same, set
-   smaller: tighter padding, a two-line name, the past-move line on one row. */
-@media (max-width: 767px) {
   .card {
     grid-column: span 2;
     border-radius: 14px;
