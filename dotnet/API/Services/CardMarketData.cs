@@ -653,6 +653,63 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
             card.Price = latest.TryGetValue(card.Id, out var p) ? p : null;
     }
 
+    // ---- When a PriceCharting price was read ---------------------------------
+    // `pricecharting.updated_at` only moves when a price CHANGES and a month
+    // bucket is dated the 1st, so a card read every few weeks at the same
+    // price looked a month stale on its own page (2026-12-01). graded_crawled
+    // holds the last read of each card's page, changed or not.
+
+    // The pipeline's dates are the Mac's local day (US Central); a read stamped
+    // 00:30 UTC belongs to the evening before, not to a day that has not
+    // started for anyone looking at the page.
+    private static readonly TimeZoneInfo? PipelineZone = FindZone("America/Chicago");
+
+    private static TimeZoneInfo? FindZone(string id)
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+        catch (Exception) { return null; }
+    }
+
+    // A crawl timestamp ("2026-11-27T09:37:51.001478+00:00") as the pipeline's
+    // calendar day, or null when it cannot be read.
+    public static string? ReadDay(string? crawledAt)
+    {
+        if (!DateTimeOffset.TryParse(crawledAt, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
+            return null;
+        var local = PipelineZone != null ? TimeZoneInfo.ConvertTime(at, PipelineZone) : at.ToUniversalTime();
+        return local.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    // True when `read` (a day) is the real date of the price stored at
+    // `bucket`: a PriceCharting month bucket (dated the 1st) of the month the
+    // page was read in. An older bucket is a price the page no longer
+    // carried a newer point for; its date stays.
+    public static bool ReadDates(string? read, string? bucket) =>
+        read is { Length: 10 } && bucket is { Length: >= 10 }
+        && bucket[..10].EndsWith("-01") && read[..7] == bucket[..7]
+        && string.CompareOrdinal(read, bucket[..10]) > 0;
+
+    // The day each card's PriceCharting page (base printing) was last read;
+    // cards with no read on record are absent. Never fatal: a page must not
+    // fail over a freshness date.
+    public async Task<Dictionary<int, string>> ReadDays(string game, List<int> ids)
+    {
+        var days = new Dictionary<int, string>();
+        if (ids.Count == 0) return days;
+        try
+        {
+            var rows = await priceCharting.GradedReads
+                .Where(r => r.Game == game && ids.Contains(r.ProductId))
+                .Select(r => new { r.ProductId, r.CrawledAt })
+                .ToListAsync();
+            foreach (var r in rows)
+                if (ReadDay(r.CrawledAt) is { } day) days[r.ProductId] = day;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException) { }   // a copy without the table: dates stay as stored
+        return days;
+    }
+
     // Lightweight per-card market context for tiles / screener rows: a sparkline
     // and price movement over ONE shared trend window (so the graph and the
     // "$from → $to" figures always agree), plus the 6m/12m forecast changes.
@@ -686,11 +743,20 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
                 : priceCharting.History.IgnoreQueryFilters()
                     .Where(h => h.Printing == "" || h.Printing == printing))
             .Where(h => h.Game == game && h.Grade == tier && ids.Contains(h.ProductId))
-            .Select(h => new { h.ProductId, h.Printing, h.Date, h.Price })
+            .Select(h => new { h.ProductId, h.Printing, h.Date, h.Price, h.Source })
             .ToListAsync();
         var seriesById = hist
             .GroupBy(h => (h.ProductId, h.Printing))
             .ToDictionary(g => g.Key, g => g.OrderBy(r => r.Date).Select(r => (r.Date, r.Price)).ToList());
+        // Base-printing cards whose shown price is a PriceCharting one: its
+        // date is the day the page was last read (see ReadDates), looked up
+        // once per page and only when the page has such a card.
+        var pcPriced = hist
+            .Where(h => h.Printing == "")
+            .GroupBy(h => h.ProductId)
+            .Where(g => g.MaxBy(r => r.Date)!.Source == "pricecharting")
+            .Select(g => g.Key).ToList();
+        var readDays = await ReadDays(game, pcPriced);
 
         // 6m/12m always load for the screener columns; the tile's headline
         // forecast follows the window's mapped horizon unless overridden
@@ -746,6 +812,9 @@ public class CardMarketData(PredictionsContext predictions, PriceChartingContext
             {
                 card.HistoryMonths = series.Count;   // full depth, for confidence
                 card.PriceAsOf = series[^1].Date;    // freshness of the shown price
+                if (Pr(card) == "" && readDays.TryGetValue(card.Id, out var readDay)
+                    && ReadDates(readDay, card.PriceAsOf))
+                    card.PriceAsOf = readDay;
 
                 // Span = the anchor (last point at-or-before the window start,
                 // i.e. the price as it stood back then) + everything after it.

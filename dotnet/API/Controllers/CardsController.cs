@@ -88,19 +88,16 @@ public partial class CardsController(
             dto.GradedPrices = await GetGradedPrices(folder, id);
         }
 
-        await market.ApplyMarket([dto], folder);   // PriceAsOf + market context for the header
-        // A price read from PriceCharting is stored in a month bucket dated the
-        // 1st, however late in the month the page was read: the header said
-        // "as of 11/01" over a panel that said "as of 11/26" for the same
-        // $4,988.12 (2026-12-01). The crawl reads every condition off one
-        // page, so the day the graded snapshot was read is the price's date.
-        if (!nonBasePrinting
-            && dto.GradedPrices?.UpdatedAt is { Length: >= 10 } read
-            && dto.PriceAsOf is { Length: >= 10 } asOf && asOf[..10].EndsWith("-01")
-            && read[..7] == asOf[..7] && string.CompareOrdinal(read[..10], asOf[..10]) > 0
-            && await priceCharting.History.AnyAsync(h => h.Game == folder && h.ProductId == id
-                   && h.Grade == "ungraded" && h.Date == asOf && h.Source == "pricecharting"))
-            dto.PriceAsOf = read[..10];
+        // PriceAsOf + market context for the header. A price read from
+        // PriceCharting is dated there by the day its page was last read, not
+        // by its month bucket (the 1st) or by the day it last changed; the
+        // "All prices" panel carries the same day, so it moves with every
+        // read even when no price did (the user, 2026-12-01: "even if it's
+        // the same we want to show freshness").
+        await market.ApplyMarket([dto], folder);
+        if (!nonBasePrinting && dto.GradedPrices != null
+            && (await market.ReadDays(folder, [id])).GetValueOrDefault(id) is { } read)
+            dto.GradedPrices.UpdatedAt = read;
         // An unpriced card (pre-release / not yet trading) carries its
         // launch-price estimate instead, so a direct link isn't a blank page.
         await market.ApplyPrerelease([dto], folder);
@@ -444,6 +441,22 @@ public partial class CardsController(
                     .ToList();
             }
         }
+
+        // A PriceCharting price sits in a month bucket dated the 1st however
+        // late in the month its page was read, so a tier read on 11-27 drew
+        // its last point at 11-01 and every forecast made that month sat to
+        // the right of "the latest price". The latest bucket of the month the
+        // page was last read in IS that read's price: draw it on the read's
+        // day. Older buckets keep the 1st (their month is over).
+        if (string.IsNullOrEmpty(printing)
+            && (await market.ReadDays(key, [id])).GetValueOrDefault(id) is { } read)
+            foreach (var list in series.Values)
+            {
+                if (list.Count == 0) continue;
+                var last = list[^1];
+                if (last.Source == "pricecharting" && CardMarketData.ReadDates(read, last.Date))
+                    list[^1] = new { Date = read, last.Price, Source = (string?)last.Source };
+            }
 
         return Ok(new { game = key, productId = id, series });
     }

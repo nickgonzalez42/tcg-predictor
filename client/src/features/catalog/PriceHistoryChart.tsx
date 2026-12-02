@@ -5,6 +5,7 @@ import { useFetchCardHistoryQuery, useFetchCardForecastHistoryQuery } from "./ca
 import type { Forecast, PastForecast } from "../../app/models/card";
 import { GRADE_TIERS, GRADE_TIER_LABEL } from "../watchlist/grades";
 import Modal from "../../app/shared/components/Modal";
+import { hasPriceToMeet } from "../../lib/forecastDots";
 
 const RANGES: { key: string; label: string; months?: number }[] = [
     { key: '1m', label: '1M', months: 1 },
@@ -306,7 +307,13 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         // a forecast is judged against (2026-08-27: on the monthly tier the
         // line read ~$113 where a forecast's real base was $38).
         const dotStep = range === '1m' ? 7 : 28;
-        const pastPicks = pickPastForecasts(pastData?.forecasts ?? [], grade, pastView, dotStep)
+        // Only forecasts with a real price to stand next to (or still ahead):
+        // see hasPriceToMeet. Filtered BEFORE the pick, so the "latest" view
+        // falls back to the newest forecast that has landed on a price.
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const comparable = (pastData?.forecasts ?? [])
+            .filter(f => hasPriceToMeet(f.targetDate, lastDate, todayStr));
+        const pastPicks = pickPastForecasts(comparable, grade, pastView, dotStep)
             .filter(p => !hidden.has(p.horizon))
             .filter(p => p.asOf && (!cutoff || p.targetDate >= cutoff));
         const inject = new Map<string, number>();

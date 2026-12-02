@@ -25,6 +25,9 @@ public class PriceChartingContext(DbContextOptions<PriceChartingContext> options
     public DbSet<SalesBucket> Sales => Set<SalesBucket>();
     public DbSet<SalesScan> SalesScans => Set<SalesScan>();
 
+    // When each card's PriceCharting page was last read (see GradedRead).
+    public DbSet<GradedRead> GradedReads => Set<GradedRead>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -93,6 +96,15 @@ public class PriceChartingContext(DbContextOptions<PriceChartingContext> options
             s.Property(x => x.Game).HasColumnName("game");
             s.Property(x => x.ProductId).HasColumnName("product_id");
             s.Property(x => x.FetchedAt).HasColumnName("fetched_at");
+        });
+
+        builder.Entity<GradedRead>(r =>
+        {
+            r.ToTable("graded_crawled");
+            r.HasKey(x => new { x.Game, x.ProductId });
+            r.Property(x => x.Game).HasColumnName("game");
+            r.Property(x => x.ProductId).HasColumnName("product_id");
+            r.Property(x => x.CrawledAt).HasColumnName("crawled_at");
         });
 
         builder.Entity<GradedPrice>(p =>
