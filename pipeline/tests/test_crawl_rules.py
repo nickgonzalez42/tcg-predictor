@@ -128,5 +128,58 @@ class GradedTargets(unittest.TestCase):
         self.assertEqual(sorted(t[1] for t in self.gather()[0]), [1, 5])
 
 
+class ShowcaseTargets(unittest.TestCase):
+    """The front page's cards go first in the graded crawl, once a day each."""
+
+    def setUp(self):
+        import tempfile
+        self.conn = sqlite3.connect(":memory:")
+        gh.ensure_table(self.conn)
+        self.conn.execute(
+            "CREATE TABLE pricecharting (game TEXT, product_id INTEGER, pc_id INTEGER, psa10 REAL)")
+        now = datetime.now(timezone.utc)
+        ago = lambda h: (now - timedelta(hours=h)).isoformat()          # noqa: E731
+        # 1 read two days ago, 2 read an hour ago, 3 never read, 4 has no page, 5 not on the front page
+        for pid, pc_id in ((1, 100), (2, 200), (3, 300), (4, None), (5, 500)):
+            self.conn.execute("INSERT INTO pricecharting VALUES ('magic',?,?,?)", (pid, pc_id, 10.0))
+        for pid, hours in ((1, 48), (2, 1), (5, 48)):
+            self.conn.execute("INSERT INTO graded_crawled VALUES ('magic',?,?)", (pid, ago(hours)))
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.pred = os.path.join(self.dir.name, "predictions.db")
+        self._old = gh.PRED_DB
+        gh.PRED_DB = self.pred
+        self.addCleanup(lambda: setattr(gh, "PRED_DB", self._old))
+
+    def picks(self, rows):
+        pd = sqlite3.connect(self.pred)
+        pd.execute("CREATE TABLE showcase (kind TEXT, game TEXT, product_id INTEGER)")
+        pd.executemany("INSERT INTO showcase VALUES (?,?,?)", rows)
+        pd.commit()
+        pd.close()
+
+    def targets(self, games=("magic",), have=()):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return gh.showcase_targets(self.conn, set(games), have=have)
+
+    def test_stale_and_unread_front_page_cards_only(self):
+        self.picks([("featured", "magic", 1), ("expected", "magic", 1), ("featured", "magic", 2),
+                    ("featured", "magic", 3), ("expected", "magic", 4), ("featured", "pokemon", 9)])
+        self.assertEqual(self.targets(), [("magic", 1, 100, 10.0), ("magic", 3, 300, 10.0)])
+
+    def test_cards_already_on_the_watch_list_are_not_repeated(self):
+        self.picks([("featured", "magic", 1), ("featured", "magic", 3)])
+        self.assertEqual(self.targets(have={("magic", 1)}), [("magic", 3, 300, 10.0)])
+
+    def test_a_game_not_being_crawled_is_left_out(self):
+        self.picks([("featured", "magic", 1)])
+        self.assertEqual(self.targets(games=("pokemon",)), [])
+
+    def test_no_table_or_no_file_is_not_an_error(self):
+        self.assertEqual(self.targets(), [])                 # no predictions file at all
+        sqlite3.connect(self.pred).close()                   # a file with no showcase table
+        self.assertEqual(self.targets(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

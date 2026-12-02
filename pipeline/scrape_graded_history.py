@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import certifi
 
 from _paths import DATA_DIR as BASE  # data lives in the sibling one-piece/ dir
-from _paths import PC_DB
+from _paths import PC_DB, PRED_DB
 import crawl_day
 from crawl_day import stop_time, past
 
@@ -224,6 +224,45 @@ def watch_targets(conn, games):
             out.append((*key, row[0], row[1]))
     if out:
         print(f"watch list: {len(out)} article card(s) (for {w.get('for')}) go first", flush=True)
+    return out
+
+
+SHOWCASE_FRESH_H = 20     # a front-page card's page is read at most once in this many hours
+
+
+def showcase_targets(conn, games, have=()):
+    """[(game, product_id, pc_id, psa10)] for the cards on the front page
+    (pick_showcase's table: the featured scene, the movers tiles, the ticker;
+    about 100 cards), minus `have` and minus those whose page was read in the
+    last SHOWCASE_FRESH_H hours, so the hourly relaunches read each once a
+    day. They are the cards a visitor is most likely to open, and their
+    graded prices then carry a read date of today or yesterday instead of one
+    up to a rotation old (2026-12-02). Never fatal: with no table, or the
+    predictions file busy, the crawl goes on without them."""
+    try:
+        pd = sqlite3.connect(f"file:{os.path.normpath(PRED_DB)}?mode=ro", uri=True, timeout=10)
+        try:
+            picks = pd.execute("SELECT DISTINCT game, product_id FROM showcase "
+                               "ORDER BY game, product_id").fetchall()
+        finally:
+            pd.close()
+    except sqlite3.Error:
+        return []
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=SHOWCASE_FRESH_H)).isoformat()
+    out, seen = [], set(have)
+    for game, pid in picks:
+        key = (game, int(pid))
+        if game not in games or key in seen:
+            continue
+        seen.add(key)
+        row = conn.execute("SELECT pc_id, psa10 FROM pricecharting WHERE game=? AND product_id=? "
+                           "AND pc_id IS NOT NULL", key).fetchone()
+        crawled = conn.execute("SELECT crawled_at FROM graded_crawled WHERE game=? AND product_id=?",
+                               key).fetchone()
+        if row and not (crawled and (crawled[0] or "") >= cutoff):
+            out.append((*key, row[0], row[1]))
+    if out:
+        print(f"front page: {len(out)} card(s) shown on the home page go first", flush=True)
     return out
 
 
@@ -436,7 +475,7 @@ def main():
                          "refresh starts. The daytime agent's mode (2026-11-20)")
     ap.add_argument("--watch-only", action="store_true",
                     help="only the cards tomorrow's articles discuss "
-                         "(article_watch.json): all the nightly step fetches")
+                         "(article_watch.json) and the front page's cards: all the nightly step fetches")
     ap.add_argument("--stop-at", default=None,
                     help="HH:MM local: start no new chunk after this (the "
                          "nightly refresh starts 19:05, Saturdays 18:20)")
@@ -479,6 +518,7 @@ def main():
     conn.execute("PRAGMA cache_size=-65536")
     ensure_table(conn)
     watch = watch_targets(conn, set(games))
+    watch += showcase_targets(conn, set(games), have={(g, p) for g, p, _pc, _v in watch})
     if args.watch_only:
         scrape_targets(conn, watch, args.workers, args.delay, args.yield_to_refresh, stop)
         conn.close()
