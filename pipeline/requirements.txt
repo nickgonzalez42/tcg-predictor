@@ -1,9 +1,9 @@
 annotated-doc==0.0.4
-anyio==4.14.1
-certifi==2026.6.17
+anyio==4.14.2
+certifi==2026.10.18
 charset-normalizer==3.4.7
 click==8.4.2
-filelock==3.29.4
+filelock==4.2.1
 fsspec==2026.6.0
 ftfy==6.3.1
 h11==0.16.0
@@ -25,7 +25,7 @@ numpy==2.5.0
 open_clip_torch==3.3.0
 packaging==26.2
 pandas==3.0.3
-pillow==12.2.0
+pillow==13.0.0
 playwright==1.64.0
 pyee==14.0.0
 greenlet==3.5.6
@@ -49,5 +49,5 @@ torchvision==0.27.1
 tqdm==4.68.3
 typer==0.25.1
 typing_extensions==4.15.0
-urllib3==2.7.0
+urllib3==2.8.0
 wcwidth==0.8.2

@@ -181,7 +181,10 @@ def verify(limit, consoles, delay):
     for game, pid, old_pc, name, console in rows:
         key = (game, pid)
         prev = plan.get(key)
-        if prev and prev["status"] in ("ok", "ok-name", "applied", "not-our-card") \
+        # "same-card" is set by hand (2026-12-02, digimon 639690): a card with
+        # ONE printing whose only page says "[Foil]" in its title and carries
+        # the card's own price. The page is the card; it is never unlinked.
+        if prev and prev["status"] in ("ok", "ok-name", "applied", "not-our-card", "same-card") \
                 and int(prev["old_pc"]) == old_pc:
             continue
         if prev and prev["status"] == "no-page" and not consoles:
