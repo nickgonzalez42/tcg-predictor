@@ -231,16 +231,17 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
     // A call that rounds to 0% reads neutral, not as a green "+0%" — the
     // model's flat segments (a game's whole 6m, say) feature as "0%".
     const flat = Math.abs(fcstPct) < 0.5;
-    // The art rides the line's end. When the line ends in the lower part of
-    // the plot the art would sit on the labels in the corner (a falling card
-    // on a phone), so it stands on the point instead of straddling it.
-    const lowEnd = lastY > PAD_TOP + (HERO_H - PAD_TOP - PAD_BOT) * 0.55;
-    const artY = lowEnd ? -112 : -54;
-    // A featured card's two lines sit bottom-LEFT (user, 2026-11-09: the art
-    // at the line's end was covering them on the right); the line starts up
-    // in the plot there, so nothing else uses that corner.
-    const labelX = featured ? HERO_PAD : HERO_W - HERO_PAD;
-    const labelAnchor = featured ? 'start' : 'end';
+    // The art rides the line's end with its middle ON the line, in every
+    // scene (user, 2026-12-02: a card whose line ended low used to stand on
+    // the point instead, which was half the feed, every faller). The insets
+    // above give it the room at any height.
+    const ART_W = 76, ART_H = 108;
+    const artX = -ART_W / 2, artY = -ART_H / 2;
+    // The labels sit bottom-LEFT in every scene (user, 2026-11-09: the art at
+    // the line's end was covering them on the right). The line ends 70% of
+    // the way across, so that corner is clear of the art once it is drawn,
+    // however low the line ends; the right corner belongs to the art.
+    const labelX = HERO_PAD;
 
     useEffect(() => {
         const path = histRef.current!;
@@ -330,7 +331,7 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
                     <rect ref={revealRef} x="0" y="0" width="0" height={HERO_H} />
                 </clipPath>
                 <clipPath id={`${clipId}-art`}>
-                    <rect x="-38" y={artY} width="76" height="108" rx="7" />
+                    <rect x={artX} y={artY} width={ART_W} height={ART_H} rx="7" />
                 </clipPath>
             </defs>
             <g ref={rootRef} className="hero-scene">
@@ -354,7 +355,6 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
                             ref={pastRef}
                             className="hero-scene__fcst"
                             x={labelX} y={HERO_H - 26}
-                            textAnchor={labelAnchor}
                             style={{ opacity: 0, fill: card.trendPct! > 0 ? 'var(--up)' : 'var(--down)' }}
                         >
                             {`${card.trendPct! > 0 ? '+' : ''}${card.trendPct!.toFixed(0)}% PAST ${pastSpan(card, '1y')}`}
@@ -363,7 +363,6 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
                             ref={labelRef}
                             className="hero-scene__fcst"
                             x={labelX} y={HERO_H - 10}
-                            textAnchor={labelAnchor}
                             style={{ opacity: 0, fill: moverFcst(card) == null ? 'var(--text-muted)' : 'var(--chart-forecast)' }}
                         >
                             {moverFcst(card) == null
@@ -375,8 +374,7 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
                     <text
                         ref={labelRef}
                         className="hero-scene__fcst"
-                        x={HERO_W - HERO_PAD} y={HERO_H - 10}
-                        textAnchor="end"
+                        x={labelX} y={HERO_H - 10}
                         style={{ opacity: 0, fill: flat ? 'var(--text-muted)' : fcstPct > 0 ? 'var(--up)' : 'var(--down)' }}
                     >
                         {flat ? '0' : `${fcstPct > 0 ? '+' : ''}${fcstPct.toFixed(0)}`}% {card.fcstHorizon === 'launch1m' ? 'EARLY CALL' : `NEXT ${hzLabel(card.fcstHorizon)}`}
@@ -385,7 +383,7 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
                 <g ref={tipRef} transform={`translate(${x(0)}, ${y(hist[0])})`}>
                     <image
                         href={artHref}
-                        x="-38" y={artY} width="76" height="108"
+                        x={artX} y={artY} width={ART_W} height={ART_H}
                         clipPath={`url(#${clipId}-art)`}
                         preserveAspectRatio="xMidYMid slice"
                     />
