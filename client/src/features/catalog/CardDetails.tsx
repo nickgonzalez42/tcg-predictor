@@ -17,6 +17,7 @@ import { confidence } from "./confidence";
 import type { Forecast } from "../../app/models/card";
 import { fallbackToCardBack } from "../../lib/cardImages";
 import { sanitizeHtml } from "../../lib/sanitizeHtml";
+import { priceRows } from "../../lib/priceRows";
 import CardLoader from "../../app/shared/components/CardLoader";
 import Modal from "../../app/shared/components/Modal";
 import NotFound from "../../app/errors/NotFound";
@@ -484,18 +485,11 @@ export default function CardDetails() {
     ].filter(detail => detail.value);
 
     const g = card.gradedPrices;
-    const gradeRows = g ? [
-        // Ungraded = the live Near Mint market (same number as the headline);
-        // the graded snapshot's own ungraded column is the retired source and
-        // only backstops cards without an NM price. BGS/CGC/SGC 10 were dropped
-        // with that source (2026-08-01) — the API now always sends them null.
-        { label: 'Ungraded', value: card.price ?? g.ungraded },
-        { label: 'Grade 7', value: g.grade7 },
-        { label: 'Grade 8', value: g.grade8 },
-        { label: 'Grade 9', value: g.grade9 },
-        { label: 'Grade 9.5', value: g.grade95 },
-        { label: 'PSA 10', value: g.psa10 },
-    ].filter(r => r.value != null) : [];
+    // Ungraded = the live Near Mint market (same number as the headline); the
+    // graded page's own ungraded price only backstops cards without one.
+    // BGS/CGC/SGC 10 were dropped 2026-08-01 (the API always sends them null).
+    // Each row carries the day its own price was last read (lib/priceRows).
+    const gradeRows = priceRows(card.price, card.priceAsOf, g);
 
     // No sales data at all (unpriced + no graded snapshot). Such cards
     // are filtered out of the catalog but reachable by direct link, image
@@ -587,16 +581,23 @@ export default function CardDetails() {
                 {gradeRows.length > 0 && (
                     <div className="panel detail-panel">
                         <h4 className="mono detail-panel__title">All prices</h4>
-                        {g?.updatedAt && (
-                            <div className="mono detail-panel__sub">
-                                as of {shortDate(g.updatedAt)}
-                            </div>
-                        )}
-                        <table className="detail-table">
+                        {/* No one date for the panel: every price has the day
+                            it was last read beside it (the user, 2026-12-01). */}
+                        <table className="detail-table detail-table--dated">
+                            {gradeRows.some(r => r.asOf) && (
+                                <thead>
+                                    <tr>
+                                        <th />
+                                        <th className="mono">Last read</th>
+                                        <th className="mono">Price</th>
+                                    </tr>
+                                </thead>
+                            )}
                             <tbody>
                                 {gradeRows.map((r, i) => (
                                     <tr key={i}>
                                         <td>{r.label}</td>
+                                        <td className="mono detail-table__asof">{r.asOf ? shortDate(r.asOf) : ''}</td>
                                         <td className="detail-table__price">{currencyFormat(r.value)}</td>
                                     </tr>
                                 ))}

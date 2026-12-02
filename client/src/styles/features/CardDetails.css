@@ -417,6 +417,33 @@
   font-weight: 700;
 }
 
+/* "All prices": every row carries the day its own price was last read, in a
+   quiet middle column that sits right beside the price. */
+.detail-table--dated th {
+  padding: 0 0 var(--space-5);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.detail-table--dated th + th {
+  padding-left: var(--space-10);
+}
+
+.detail-table--dated td:last-child {
+  width: 1%;            /* the price keeps its own width; the date takes the slack */
+  white-space: nowrap;
+}
+
+.detail-table__asof {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 /* "Order ticket" — highlighted tracking panel. */
 .ticket {
   background: var(--ticket-bg);

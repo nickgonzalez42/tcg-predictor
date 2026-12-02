@@ -134,5 +134,5 @@ export type GradedPrices = {
     cgc10?: number
     sgc10?: number
     salesVolume?: number
-    updatedAt?: string   // when the PriceCharting snapshot was taken
+    updatedAt?: string   // the day the card's PriceCharting page was last read (one read gives every graded price)
 }
