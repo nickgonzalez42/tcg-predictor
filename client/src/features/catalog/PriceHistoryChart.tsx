@@ -277,10 +277,9 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         const coarse = typeof window !== 'undefined'
             && !!window.matchMedia?.('(pointer: coarse)').matches;
         const dotR = coarse ? 5 : 3;
-        // Source per date, for the line tooltip and the source-era overlay
-        // (2026-09-13 honesty pass: PriceCharting-era history and injected
-        // forecast-base points must be tellable from daily TCGplayer market
-        // data — a mixed line with no provenance reads as broken).
+        // Source per date, for the line tooltip (2026-09-13 honesty pass:
+        // PriceCharting-era history must be tellable from daily TCGplayer
+        // market data — a mixed line with no provenance reads as broken).
         const sourceByDate = new Map<string, string>(
             all.map(p => [p.date, (p as { source?: string }).source ?? 'tcgplayer']));
 
@@ -301,11 +300,11 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         const cutoff = months ? addMonths(lastDate, -months) : null;
 
         // Past forecasts are picked BEFORE the line tiers are built: every
-        // visible dot's true context — the price on its generation day and
-        // the price that landed on its target day — is injected into EVERY
-        // tier, so a downsampled line still passes through the exact prices
-        // a forecast is judged against (2026-08-27: on the monthly tier the
-        // line read ~$113 where a forecast's real base was $38).
+        // visible dot's true context — the recorded price on its generation
+        // day and on its target day — is kept in EVERY tier, so a
+        // downsampled line still passes through the prices a forecast is
+        // judged against (2026-08-27: on the monthly tier the line read
+        // ~$113 where a forecast's real base was $38).
         const dotStep = range === '1m' ? 7 : 28;
         // Only forecasts with a real price to stand next to (or still ahead):
         // see hasPriceToMeet. Filtered BEFORE the pick, so the "latest" view
@@ -316,24 +315,23 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         const pastPicks = pickPastForecasts(comparable, grade, pastView, dotStep)
             .filter(p => !hidden.has(p.horizon))
             .filter(p => p.asOf && (!cutoff || p.targetDate >= cutoff));
-        const inject = new Map<string, number>();
+        // The line only ever shows RECORDED prices (2026-12-02). Until then a
+        // forecast's own starting price and outcome were written into the
+        // line on days the series has no price for, drawn with a grey dot. A
+        // series priced once a month (a graded tier) is re-read all month, so
+        // that starting price could differ from the month's recorded one: a
+        // PSA 10 line stood at $422.86 for October and jumped to $660 on the
+        // 3rd, a move the history never had. Now only days the series itself
+        // has are kept, at the series' own price. A forecast's starting price
+        // still shows where it belongs: on its dot's tooltip and its hover
+        // line (anchorOf below), which may start off the price line.
+        const recorded = new Map(all.map(p => [p.date, p]));
+        const keepDates = new Set<string>();
         for (const p of pastPicks) {
             const t = p.issuedAt ?? p.asOf;
-            // Never past the last real price (2026-12-01). A series priced once
-            // a month keeps its latest point on the 1st while forecasts are
-            // made all month, so a starting price from the 3rd was appended
-            // AFTER the latest real point: the line ended on that old price
-            // and the forecast chain started from it ($5,975 on a card shown
-            // at $4,988, drawing a fall under a table that said +4%).
-            if (t && p.basePrice != null && t < p.targetDate && t <= lastDate) inject.set(t, p.basePrice);
-            if (p.realizedPrice != null && p.targetDate <= lastDate)
-                inject.set(p.targetDate, p.realizedPrice);
+            if (t && t < p.targetDate && recorded.has(t)) keepDates.add(t);
+            if (recorded.has(p.targetDate)) keepDates.add(p.targetDate);
         }
-        // Injected points that aren't real series dates get their own muted
-        // markers + a tooltip label, so a cross-era forecast base can't
-        // masquerade as a market print.
-        const injectedOnly = [...inject].filter(([d]) => !sourceByDate.has(d));
-        for (const [d] of injectedOnly) sourceByDate.set(d, 'forecast reference');
         const bucketLast = (keyOf: (d: string) => string) => {
             const m = new Map<string, typeof all[number]>();
             for (const p of all) m.set(keyOf(p.date), p);   // later points win
@@ -341,9 +339,7 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         };
         const enrich = (pts: typeof all) => {
             const have = new Set(pts.map(p => p.date));
-            const extra = [...inject]
-                .filter(([d]) => !have.has(d))
-                .map(([date, price]) => ({ ...pts[0], date, price }));
+            const extra = [...keepDates].filter(d => !have.has(d)).map(d => recorded.get(d)!);
             return extra.length ? [...pts, ...extra].sort((a, b) => (a.date < b.date ? -1 : 1)) : pts;
         };
         const tiers = {
@@ -419,8 +415,15 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
                 minBarSpacing: 0.05,
                 // The library spaces its date labels for eight characters; ours
                 // are six ("Sep 29"). On a phone that left room for one label
-                // across a year of history (2026-12-01).
-                tickMarkMaxCharacterLength: narrow ? 6 : 8,
+                // across a year of history (2026-12-01). And it counts that
+                // spacing from each January 1, the blanked one under the
+                // forecast included, so at six characters (60px) a phone's 6M
+                // view had no date at all: the only label that fit fell on
+                // June 1, a day before the window opens (2026-12-02). Month
+                // labels are five characters ("Jul 1"); spaced for four they
+                // sit 40px apart and every tab shows at least two. The 1M tab
+                // labels days ("Nov 16", six characters) and keeps its room.
+                tickMarkMaxCharacterLength: narrow ? (range === '1m' ? 6 : 4) : 8,
                 // Uniform tick labels (2026-10-01, user request): always
                 // "Sep 29". The library's default mixes "Sep", "29" and
                 // "2027" marks, which read as equal spans side by side.
@@ -484,23 +487,6 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         // 2026-09-13) is gone (2026-11-09, user: "I'm still seeing grey-ish
         // line on the chart sometimes"): with no legend entry it read as a
         // broken line. The per-point tooltip still names the source.
-
-        // Injected forecast-base/realized points: muted standalone markers.
-        if (injectedOnly.length && !hidden.has('history')) {
-            const inj = chart.addSeries(LineSeries, {
-                ...noScale,
-                color: textMuted,
-                lineVisible: false,
-                pointMarkersVisible: true,
-                pointMarkersRadius: coarse ? 3.5 : 2.5,
-                priceLineVisible: false,
-                lastValueVisible: false,
-                crosshairMarkerVisible: false,
-            });
-            inj.setData(injectedOnly
-                .map(([date, price]) => ({ time: date, value: price }))
-                .sort((a, b) => (a.time < b.time ? -1 : 1)));
-        }
 
         // Dashed gold forecast chain: one SEGMENT per period, each continuing
         // from the previous horizon's endpoint — last real point -> 1m -> 6m
@@ -682,9 +668,9 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         };
 
         // The price range the axis should show for a time window: everything
-        // drawn in it (the history line at the tier on screen, its injected
-        // reference prices, the forecast chain at its drawn slots, the
-        // earlier-forecast dots and their anchors), with a little room at
+        // drawn in it (the history line at the tier on screen, the forecast
+        // chain at its drawn slots, the earlier-forecast dots and their
+        // anchors, so a hover line always fits), with a little room at
         // both ends. The library's own scale margins apply on top, as before.
         // A hidden line is left out, as it is from the drawing.
         const SCALE_PAD = 0.04, GROW = 0.12, LEAD = 0.18, KEEP_FILL = 0.55, EASE_MS = 260;
@@ -693,7 +679,6 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
             const take = (v: number) => { if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } };
             if (historySeries) {
                 for (const p of tiers[drawn]) if (p.date >= from && p.date <= to) take(p.price);
-                for (const [d, v] of inject) if (d >= from && d <= to) take(v);
             }
             for (const c of chainPts) if (c.time >= from && c.time <= to) take(c.value);
             for (const m of pastPointMeta) {
@@ -787,12 +772,11 @@ export default function PriceHistoryChart({ game, id, printing, forecasts }: Pro
         };
 
         // Line readout (2026-09-13): hovering/tapping the price line itself
-        // shows date, price, and PROVENANCE — TCGplayer market, PriceCharting
-        // sales, or an injected forecast-reference point.
+        // shows date, price, and PROVENANCE: TCGplayer market or
+        // PriceCharting sales.
         const SOURCE_LABEL: Record<string, string> = {
             tcgplayer: 'TCGplayer market price',
             pricecharting: 'PriceCharting sales',
-            'forecast reference': 'forecast reference point',
         };
         const renderFutureTip = (c: { f: Forecast; time: string }, x: number, y: number) => {
             const f = c.f;
