@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { useFetchMoversQuery } from "../catalog/catalogApi";
 import { useUserInfoQuery } from "../account/accountApi";
@@ -207,6 +207,7 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
     const revealRef = useRef<SVGRectElement>(null);
     const tipRef = useRef<SVGGElement>(null);
     const nameRef = useRef<SVGTextElement>(null);
+    const nameOnlyRef = useRef<SVGTSpanElement>(null);   // the card's name inside that line; its text is set below
     const labelRef = useRef<SVGTextElement>(null);
     const pastRef = useRef<SVGTextElement>(null);   // a featured card's past move, the line above the forecast
 
@@ -242,6 +243,25 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
     // the way across, so that corner is clear of the art once it is drawn,
     // however low the line ends; the right corner belongs to the art.
     const labelX = HERO_PAD;
+
+    // The name line keeps its real pixel size on any panel width (pinText
+    // below), so on a narrow panel a long name ran out of the right edge and
+    // took the price with it (19 of 72 cards on a 390 px phone, 2026-12-02).
+    // The name is cut to what fits; the price always shows. The tspan has no
+    // React children, so its text is ours to set.
+    useLayoutEffect(() => {
+        const line = nameRef.current, el = nameOnlyRef.current;
+        const w = svgRef.current?.getBoundingClientRect().width;
+        if (!line || !el) return;
+        el.textContent = card.name;
+        if (!w) return;
+        const room = w * (1 - 2 * HERO_PAD / HERO_W);   // between the side insets, in screen px
+        const len = line.getComputedTextLength();
+        if (len <= room) return;
+        const per = len / line.getNumberOfChars();      // mono type: every character is one width
+        const keep = card.name.length - Math.ceil((len - room) / per) - 1;   // one more for the ellipsis
+        el.textContent = `${card.name.slice(0, Math.max(keep, 6)).trimEnd()}…`;
+    }, [card.name, card.price]);
 
     useEffect(() => {
         const path = histRef.current!;
@@ -336,7 +356,7 @@ function HeroScene({ card, artHref, canLeave, onDone }: {
             </defs>
             <g ref={rootRef} className="hero-scene">
                 <text ref={nameRef} className="hero-scene__name" x={HERO_PAD} y={HERO_PAD - 3}>
-                    {card.name} · {currencyFormat(card.price)}
+                    <tspan ref={nameOnlyRef} />{` · ${currencyFormat(card.price)}`}
                 </text>
                 <path ref={histRef} className="hero__history" d={histD} fill="none" />
                 <line
