@@ -558,5 +558,51 @@ class NightlyProcesses(unittest.TestCase):
         self.assertEqual(seen["paused"], seen["refresh"])
 
 
+class ExpectedMinimum(unittest.TestCase):
+    """2026-12-03: seven games had no $10 card called more than 1% up, and the
+    home page's "Biggest expected moves" row showed their best riser anyway
+    ($29.99 going to $29.99, "+0%"). A call under MIN_EXPECTED is no pick."""
+    def pred(self, rows):
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE forecasts (game TEXT, product_id INTEGER, printing TEXT, target TEXT, "
+                    "horizon TEXT, base_price REAL, forecast_price REAL, confidence TEXT)")
+        con.executemany("INSERT INTO forecasts VALUES ('magic',?,?,'ungraded',?,?,?,?)", rows)
+        return con
+
+    def sides(self, rows, ok=None):
+        c = ps.expected_candidates(self.pred(rows), "magic", ok or {r[0] for r in rows})
+        return [x["pid"] for x in c["up"]], [x["pid"] for x in c["down"]]
+
+    def test_a_call_under_the_minimum_is_no_pick(self):
+        up, down = self.sides([(1, "", "1m", 29.99, 29.99, "med"),     # flat
+                               (2, "", "1m", 100.0, 100.60, "med"),    # +0.6%
+                               (3, "", "1m", 100.0, 99.50, "med")])    # -0.5%
+        self.assertEqual((up, down), ([], []))
+
+    def test_a_game_with_no_riser_keeps_its_fallers(self):
+        up, down = self.sides([(1, "", "1m", 100.0, 100.40, "med"),
+                               (2, "", "1m", 50.0, 45.0, "med"),       # -10%
+                               (3, "", "1m", 20.0, 19.0, "med")])      # -5%
+        self.assertEqual((up, down), ([], [2, 3]))
+
+    def test_the_minimum_itself_counts_and_the_order_is_by_size(self):
+        up, down = self.sides([(1, "", "1m", 100.0, 101.0, "med"),     # +1.0%
+                               (2, "", "1m", 100.0, 104.0, "med"),     # +4%
+                               (3, "", "1m", 100.0, 99.0, "med"),      # -1.0%
+                               (4, "", "1m", 100.0, 80.0, "med")])     # -20%
+        self.assertEqual((up, down), ([2, 1], [4, 3]))
+
+    def test_a_printing_of_its_own_is_judged_on_its_own_call(self):
+        c = ps.expected_candidates(self.pred([(7, "", "1m", 10.0, 10.0, "med"),
+                                              (7, "Foil", "1m", 10.02, 8.53, "med")]), "magic", {7})
+        self.assertEqual([(x["pid"], x["printing"]) for x in c["down"]], [(7, "Foil")])
+        self.assertEqual(c["up"], [])
+
+    def test_the_early_tier_is_held_to_the_same_minimum(self):
+        up, down = self.sides([(1, "", "launch1m", 100.0, 100.5, "low"),
+                               (2, "", "launch1m", 100.0, 130.0, "low")])
+        self.assertEqual((up, down), ([2], []))
+
+
 if __name__ == "__main__":
     unittest.main()

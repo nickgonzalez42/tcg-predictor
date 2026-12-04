@@ -14,7 +14,10 @@ viable, pick new cards, check volume, repeat until the cards are ready.")
              gainer and loser (a game with no 1-month model yet takes its
              strongest early call), plus a global ranking for the ticker,
              from the forecasts table, inside the same sanity band the API
-             used (0.5x to 2.2x, never a low-confidence call).
+             used (0.5x to 2.2x, never a low-confidence call). A call
+             under MIN_EXPECTED percent is no expected move: a game with
+             no riser that size shows only its faller, and the other way
+             round.
 
 Every pick needs sales behind it. Each round, the next few candidates of
 every unfilled slot get a FRESH TCGplayer sales fetch: directly (the crawl's
@@ -65,6 +68,11 @@ PRICE_FLOOR = 10.0        # dollars; a game with nothing at this floor falls bac
 FLOOR_FALLBACK = 1.0
 FRESH_DAYS = 7            # a featured card's latest price must be this recent
 HIST_BAND = (-85.0, 400.0)   # past moves outside this read as data breaks, not markets
+# The smallest forecast, in percent, that may be shown as an expected move.
+# 2026-12-03: after that week's refits seven games had no $10 card called
+# more than 1% up, and the home page's "Biggest expected moves" row showed
+# their best riser anyway: $29.99 going to $29.99, "+0%".
+MIN_EXPECTED = 1.0
 SANE_LO, SANE_HI = 0.5, 2.2  # forecast band, as MoverService
 MIN_SOLD = 3              # Near Mint copies ...
 SOLD_DAYS = 56            # ... in this many days (two crawl visits)
@@ -161,8 +169,8 @@ def expected_candidates(pred, game, ok):
     cands = pull("1m", False) or pull("1m", True)
     if not cands:
         cands = pull("launch1m", True)
-    ups = sorted((c for c in cands if c["pct"] > 0), key=lambda c: -c["pct"])
-    downs = sorted((c for c in cands if c["pct"] < 0), key=lambda c: c["pct"])
+    ups = sorted((c for c in cands if c["pct"] >= MIN_EXPECTED), key=lambda c: -c["pct"])
+    downs = sorted((c for c in cands if c["pct"] <= -MIN_EXPECTED), key=lambda c: c["pct"])
     return {"up": ups, "down": downs}
 
 
