@@ -72,12 +72,13 @@ font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif
 # this should never print.
 PLAIN = """<header class="site">
   <a class="logo" href="{site}/">CardStock</a>
-  <nav><a href="{site}/catalog">Catalog</a><a href="{site}/sets">Sets</a><a href="{site}/reports">Reports</a>
+  <nav><a href="{site}/catalog">Catalog</a><a href="{site}/reports">Reports</a>
   <a href="{site}/articles">Articles</a><a href="{site}/about">About</a></nav>
 </header>"""
 
-# NavBar.tsx midLinks, in its order. SETS (2026-11-24) is the static set index.
-LINKS = [("catalog", "CATALOG"), ("sets", "SETS"), ("reports", "REPORTS"),
+# NavBar.tsx midLinks, in its order. SETS, the static set index, was here from
+# 2026-11-24 to 2026-12-04; the footers still link the set price guides.
+LINKS = [("catalog", "CATALOG"), ("reports", "REPORTS"),
          ("articles", "ARTICLES"), ("about", "ABOUT")]
 
 
