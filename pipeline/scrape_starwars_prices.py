@@ -30,20 +30,15 @@ import json
 import os
 import re
 import sqlite3
-import ssl
 import sys
-import time
-import urllib.error
-import urllib.request
-
-import certifi
 
 from _paths import DATA_DIR as BASE
+# Polite 1 req/s, four tries with backoff on a reset, a timeout or a 5xx, and
+# the hard-block breaker. This script had its own one-try fetch until
+# 2026-12-04: a dropped connection killed the step on 11-18, 11-29 and 12-02,
+# and on 12-03 two timeouts in a row closed the whole night as failed.
+from scrape_gundam_prices import fetch
 
-SSL_CTX = ssl.create_default_context(cafile=certifi.where())
-
-UA = "Mozilla/5.0 (tcg-predictor starwars price sync; polite 1 req/s)"
-DELAY = 1.0
 OUT_CSV = os.path.join(BASE, "pricecharting_starwars.csv")
 REVIEW_CSV = os.path.join(BASE, "ml_data", "starwars_match_review.csv")
 CARD_DB = os.path.join(BASE, "starwars_cards.db")
@@ -96,16 +91,6 @@ for slug in ("star-wars-unlimited-promo", "star-wars-unlimited-promos",
     CANDIDATES[slug] = PROMO_SETS
 
 
-def fetch(url):
-    time.sleep(DELAY)
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    try:
-        with urllib.request.urlopen(req, timeout=30, context=SSL_CTX) as r:
-            return r.status, r.read().decode("utf-8", errors="ignore")
-    except urllib.error.HTTPError as e:
-        return e.code, ""
-
-
 ROW_RE = re.compile(r'<tr id="product-(\d+)"(.*?)</tr>', re.S)
 TITLE_RE = re.compile(r'<td class="title"[^>]*>\s*<a[^>]*>([^<]+)</a>', re.S)
 CELL_RE = re.compile(
@@ -119,8 +104,21 @@ NUM_RE = re.compile(r"#\s*(\d+)\s*$")
 CELL_TIER = {"used_price": "ungraded", "cib_price": "grade9", "new_price": "psa10"}
 
 
+# A console whose page kept failing after fetch's retries. Not the same as
+# None ("PriceCharting has no such console"): the caller keeps its last good
+# read of an UNREAD console instead of dropping the set's cards for a night.
+UNREAD = "unread"
+# This many consoles in a row unread = the connection is down, not one bad
+# page: stop asking (each dead page costs fetch's four 30 s tries) and keep
+# the last good read for everything left.
+GIVE_UP_AFTER = 3
+
+
 def crawl_console(slug):
-    """All products on one console page (cursor pagination, 150/page)."""
+    """All products on one console page (cursor pagination, 150/page). None if
+    the console does not exist (404 on the first page); UNREAD if a page still
+    failed after the retries, never a list cut short. A 404 PAST the first
+    page is the normal end-of-pages signal."""
     products, cursor = [], 0
     while True:
         url = f"https://www.pricecharting.com/console/{slug}" + (
@@ -128,6 +126,8 @@ def crawl_console(slug):
         status, html = fetch(url)
         if status == 404:
             return None if cursor == 0 else products
+        if status != 200:
+            return UNREAD
         rows = ROW_RE.findall(html)
         for pc_id, body in rows:
             t = TITLE_RE.search(body)
@@ -203,12 +203,29 @@ def main():
             by_set_num.setdefault((c["set_name"], n), []).append(c)
 
     from_cache = "--from-cache" in sys.argv
-    crawled = json.load(open(CACHE_JSON)) if from_cache else {}
+    last = {}                                  # the last live crawl's snapshot
+    if os.path.exists(CACHE_JSON):
+        with open(CACHE_JSON) as f:
+            last = json.load(f)
+    crawled = last if from_cache else {}
 
     matched_rows, review, seen_pc, matched_ids = [], [], set(), set()
     found_consoles = []
+    kept, unread_run = [], 0                   # consoles served from `last` tonight
     for slug, sets in CANDIDATES.items():
-        products = crawled.get(slug) if from_cache else crawl_console(slug)
+        if from_cache:
+            products = crawled.get(slug)
+        elif unread_run >= GIVE_UP_AFTER:
+            products = UNREAD
+        else:
+            products = crawl_console(slug)
+        if products is UNREAD:
+            unread_run += 1
+            products = last.get(slug)          # None on a console never read before
+            if products is not None:
+                kept.append(slug)
+        elif not from_cache:
+            unread_run = 0
         if products is None:
             continue
         if not from_cache:
@@ -240,19 +257,24 @@ def main():
             matched_ids.add(hit["product_id"])
             matched_rows.append((prod, hit, slug))
 
-    if not from_cache:
-        os.makedirs(os.path.dirname(CACHE_JSON), exist_ok=True)
-        with open(CACHE_JSON, "w") as f:
-            json.dump(crawled, f)
-
-    # Nothing scraped at all = the HOST is unreachable (the 2026-10-11 403
-    # block), not "this game has no prices". Writing the header-only CSV
-    # that would follow destroys the last good scrape, so leave the file
-    # alone and let the next run refresh it.
-    if not found_consoles:
-        print(f"[starwars] no console page returned products — leaving "
+    # Nothing read tonight = the HOST is unreachable (the 2026-10-11 403
+    # block, the 2026-12-03 dead connection), not "this game has no prices".
+    # Leave the file and the snapshot alone and let the next run refresh
+    # them; the step still ends well, so the night goes on.
+    if not found_consoles or (not from_cache and len(kept) == len(found_consoles)):
+        print(f"[starwars] no console page could be read tonight — leaving "
               f"{os.path.basename(OUT_CSV)} untouched", file=sys.stderr)
         return
+    if kept:
+        print(f"[starwars] {len(kept)} console page(s) could not be read tonight; "
+              f"kept the last good read for: {', '.join(kept)}")
+
+    if not from_cache:
+        os.makedirs(os.path.dirname(CACHE_JSON), exist_ok=True)
+        tmp_cache = CACHE_JSON + ".tmp"
+        with open(tmp_cache, "w") as f:
+            json.dump(crawled, f)
+        os.replace(tmp_cache, CACHE_JSON)
 
     # Emit the bulk-format CSV (atomically), tcg-id = our matched product_id.
     tmp = OUT_CSV + ".tmp"
