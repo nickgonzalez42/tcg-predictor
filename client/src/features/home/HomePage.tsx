@@ -468,7 +468,7 @@ function HomeArticles({ game }: { game: string }) {
         <section className="full-span subgrid">
             <span className="kicker home__kicker full-span">02 · Articles</span>
             <h2 className="home__heading full-span">
-                Latest articles <span className="est-note">· {mine ? GAME_LABEL[game] : 'every game'}</span>
+                Latest articles {mine && <span className="est-note">· {GAME_LABEL[game]}</span>}
             </h2>
             <ul className="reports__list home__articles full-span">
                 {items.map(a => <ArticleCard key={a.slug} article={a} />)}
@@ -556,9 +556,9 @@ export default function HomePage() {
                 <section className="full-span subgrid">
                     <span className="kicker home__kicker full-span">01 · Market</span>
                     <h2 className="home__heading full-span">
-                        Biggest expected moves <span className="est-note">· next month · {game ? GAME_LABEL[game] : 'one card per game'}</span>
+                        Biggest expected moves <span className="est-note">· next month{game ? ` · ${GAME_LABEL[game]}` : ''}</span>
                     </h2>
-                    <Carousel className="movers" label="Top movers, one card per game"
+                    <Carousel className="movers" label="Biggest expected moves"
                         slides={tiles.map((m, i) => ({
                             key: `${m.game}-${m.id}`,
                             node: <MoverTile mover={m} index={i} />,

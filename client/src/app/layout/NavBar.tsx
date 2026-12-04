@@ -5,11 +5,11 @@ import GamePicker from "./GamePicker";
 import { useUserInfoQuery } from "../../features/account/accountApi";
 import MarketTicker from "../shared/components/MarketTicker";
 
-// `page`: a static page outside the app (the set price guides): a plain link,
-// since the router has no such route and would answer "not found".
+// `page`: a static page outside the app: a plain link, since the router has
+// no such route and would answer "not found". None today: the set price
+// guides' link left the nav on 2026-12-04 (the footer keeps "Set prices").
 const midLinks: { title: string; path: string; page?: boolean }[] = [
     { title: 'catalog', path: '/catalog' },
-    { title: 'sets', path: '/sets', page: true },
     { title: 'reports', path: '/reports' },
     { title: 'articles', path: '/articles' },
     { title: 'about', path: '/about' }
