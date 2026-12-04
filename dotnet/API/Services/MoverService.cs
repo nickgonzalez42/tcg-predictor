@@ -28,6 +28,14 @@ public class MoverService(
 
     private sealed record Pick(string Game, int ProductId, double BasePrice, double ForecastPrice, string Printing = "");
 
+    // The smallest call, as a share of the price, that the tiles and the
+    // ticker may show as an expected move: pick_showcase.py's MIN_EXPECTED,
+    // for the lists ranked here on request (one game's own page). After the
+    // 2026-12-01 refits Magic's page showed 16 of its 24 "biggest expected
+    // moves" under 1%, most of them "+0%". The hero's mix feed is exempt: it
+    // promises every game at every length and shows a flat call as "0%".
+    private const double MinMove = 0.01;
+
     // Forecast/base ratio band a card must sit in to headline the home page
     // and ticker: -50% .. +120%. Wider swings still show on the card page.
     private const double SaneLo = 0.5, SaneHi = 2.2;
@@ -138,10 +146,22 @@ public class MoverService(
             .Where(f => f.Target == "ungraded" && f.Horizon == "12m")
             .Select(f => f.Game).Distinct().ToListAsync()).ToHashSet();
         foreach (var game in cards.Select(m => m.Game).Distinct())
-            await market.ApplyMarket(cards.Where(m => m.Game == game).ToList(), game,
-                trend: trend ?? (gamesWith12m.Contains(game) ? "1y" : "6m"),
-                fcstOverride: "1m", ownHorizonOnly: true);
+            await Decorate(cards.Where(m => m.Game == game).ToList(), game,
+                trend ?? (gamesWith12m.Contains(game) ? "1y" : "6m"), "1m");
         return cards;
+    }
+
+    // Trend and forecast fields for one game's picks. A pick on a labeled
+    // printing (a Foil whose Normal is the card's base) takes them from ITS
+    // OWN history and forecast. Left to the base printing's rows, the tile
+    // put the Normal's call on the Foil's price: on 2026-12-03 Riftbound's
+    // Chaos Rune (Foil), picked for a 15% drop, read "$10.02, +0%" because
+    // its nine-cent Normal was called flat.
+    private async Task Decorate(List<CardDto> cards, string game, string? trend, string? fcstOverride)
+    {
+        foreach (var g in cards.GroupBy(m => m.SelectedPrinting))
+            await market.ApplyMarket(g.ToList(), game, trend: trend, fcstOverride: fcstOverride,
+                printing: g.Key, ownHorizonOnly: true);
     }
 
     private async Task<List<CardDto>> Rank(
@@ -202,19 +222,23 @@ public class MoverService(
         // legacy behavior where games without year-deep data fall back to 6m;
         // an explicit horizon applies to every game (all games train them).
         var hz = horizon is "1m" or "6m" ? horizon : "12m";
-        var ranked = await PickMovers(hz, count, guaranteeGames: true, trend, imageUrl, onlyGame: onlyGame);
+        var ranked = await PickMovers(hz, count, guaranteeGames: true, trend, imageUrl, onlyGame: onlyGame,
+            minMove: MinMove);
         // One game with nothing at this length yet falls back to its
         // one-month list (early estimates included).
         if (onlyGame != null && ranked.Count == 0 && hz != "1m")
-            ranked = await PickMovers("1m", count, guaranteeGames: true, trend, imageUrl, onlyGame: onlyGame);
+            ranked = await PickMovers("1m", count, guaranteeGames: true, trend, imageUrl, onlyGame: onlyGame,
+                minMove: MinMove);
         return ranked;
     }
 
     // flatFallback (the hero's mix feed): a game whose every call at this
     // horizon is flat still contributes a card — see FlatPick.
+    // minMove: a call smaller than this share of the price is on neither
+    // side (see MinMove); 0 keeps every call that is not exactly flat.
     private async Task<List<CardDto>> PickMovers(
         string hz, int count, bool guaranteeGames, string? trend, Func<string, int, string> imageUrl,
-        bool flatFallback = false, string? onlyGame = null)
+        bool flatFallback = false, string? onlyGame = null, double minMove = 0)
     {
         var gamesWith12m = (await predictions.Forecasts
             .Where(f => f.Target == "ungraded" && f.Horizon == "12m")
@@ -263,8 +287,10 @@ public class MoverService(
         // Balanced mix, alternating up/down: ordering purely by |change| lets the
         // triple-digit gainers crowd every loser out of the ticker. Only genuine
         // movers qualify for each side; if one side runs dry the other fills in.
-        var ups = gainers.Where(f => f.ForecastPrice > f.BasePrice);
-        var downs = losers.Where(f => f.ForecastPrice < f.BasePrice);
+        var ups = gainers.Where(f => f.ForecastPrice > f.BasePrice
+                                     && f.ForecastPrice >= f.BasePrice * (1 + minMove));
+        var downs = losers.Where(f => f.ForecastPrice < f.BasePrice
+                                      && f.ForecastPrice <= f.BasePrice * (1 - minMove));
         var candidates = ups.Select((f, i) => (f, rank: i * 2))
             .Concat(downs.Select((f, i) => (f, rank: i * 2 + 1)))
             .OrderBy(x => x.rank)
@@ -295,8 +321,8 @@ public class MoverService(
         foreach (var game in guaranteedGames)
         {
             var gameHorizon = RankHorizon(game);
-            var gainer = await BestMover(game, gameHorizon, gainerSide: true);
-            var loser = await BestMover(game, gameHorizon, gainerSide: false);
+            var gainer = await BestMover(game, gameHorizon, gainerSide: true, minMove);
+            var loser = await BestMover(game, gameHorizon, gainerSide: false, minMove);
             // A game with no 1m mover at all (the new games and brand-new
             // sets carry only the EARLY tier, 'launch1m') takes its strongest
             // early call instead, so the home page can show one card per
@@ -304,8 +330,8 @@ public class MoverService(
             // card's horizon as launch1m and the tile labels it EARLY.
             if (gainer == null && loser == null && hz == "1m")
             {
-                gainer = await BestMover(game, "launch1m", gainerSide: true);
-                loser = await BestMover(game, "launch1m", gainerSide: false);
+                gainer = await BestMover(game, "launch1m", gainerSide: true, minMove);
+                loser = await BestMover(game, "launch1m", gainerSide: false, minMove);
             }
             if (gainer == null && loser == null && flatFallback)
                 gainer = await FlatPick(game, gameHorizon);
@@ -328,9 +354,8 @@ public class MoverService(
         // named outright: left to the trend window, a 1-year list asked for
         // with trend=1m headlined every card's 1-month call.
         foreach (var game in GameRegistry.Keys)
-            await market.ApplyMarket(movers.Where(m => m.Game == game).ToList(), game,
-                trend: trend ?? (gamesWith12m.Contains(game) ? "1y" : "6m"),
-                fcstOverride: RankHorizon(game), ownHorizonOnly: true);
+            await Decorate(movers.Where(m => m.Game == game).ToList(), game,
+                trend ?? (gamesWith12m.Contains(game) ? "1y" : "6m"), RankHorizon(game));
 
         // The band above is measured against the forecast's OWN base price;
         // the tile shows the move against TODAY's price, which drifts apart
@@ -355,8 +380,9 @@ public class MoverService(
     // A game's strongest gainer or loser (with art) at one horizon.
     // Progressive price floor: prefer $10+ movers, but a game whose whole
     // ungraded market sits below that (e.g. Digimon) still gets its pick.
-    private async Task<Pick?> BestMover(string game, string horizon, bool gainerSide)
+    private async Task<Pick?> BestMover(string game, string horizon, bool gainerSide, double minMove = 0)
     {
+        double up = 1 + minMove, down = 1 - minMove;
         Pick? repeat = null;   // best candidate that DID run yesterday
         foreach (var (floor, allowLow) in new[] { (10.0, false), (1.0, false), (10.0, true), (1.0, true) })
         {
@@ -366,7 +392,9 @@ public class MoverService(
                             && f.ForecastPrice >= f.BasePrice * SaneLo
                             && f.ForecastPrice <= f.BasePrice * SaneHi)
                 .Where(f => allowLow || f.Confidence != "low")
-                .Where(f => gainerSide ? f.ForecastPrice > f.BasePrice : f.ForecastPrice < f.BasePrice);
+                .Where(f => gainerSide
+                    ? f.ForecastPrice > f.BasePrice && f.ForecastPrice >= f.BasePrice * up
+                    : f.ForecastPrice < f.BasePrice && f.ForecastPrice <= f.BasePrice * down);
             q = gainerSide
                 ? q.OrderByDescending(f => f.ForecastPrice / f.BasePrice)
                 : q.OrderBy(f => f.ForecastPrice / f.BasePrice);
