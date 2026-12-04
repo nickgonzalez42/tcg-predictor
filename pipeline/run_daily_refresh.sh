@@ -535,4 +535,12 @@ main_stages() {
   if [ "$DRY" = 1 ]; then echo "DRY [morning-check] morning_check.py"
   else "$PY" morning_check.py >> "$LOG_DIR/morning-check.log" 2>&1 || true
   fi
+  # A private last step, kept outside the repo: one-piece/after_night.sh,
+  # when there is one. Its own log, never fatal, and a night that did not
+  # finish does not run it.
+  AFTER="$ONEPIECE/after_night.sh"
+  if [ "$DRY" = 1 ]; then echo "DRY [after-night] $AFTER"
+  elif [ -x "$AFTER" ] && has "finished ok"; then
+    /bin/zsh "$AFTER" "$BATCH" >> "$LOG_DIR/after-night.log" 2>&1 || true
+  fi
 } >> "$LOG" 2>&1
