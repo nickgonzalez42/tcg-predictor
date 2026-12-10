@@ -113,6 +113,14 @@ never as the pack stores it (2026-06-01).
 to be wrong in print.\
 """
 
+# The user's own sentence, added to every article's prompt on 2026-12-10
+# ("For all of our articles, add this prompt: Please remove all mannered
+# prose."). It goes in word for word, after the voice notes, and says it
+# wins where the two disagree: the voice above asks for a governing
+# metaphor, a refrain and fragment punch lines, which is mannered prose.
+PLAIN = ("Please remove all mannered prose. This comes after the voice notes above and "
+         "outranks them wherever the two disagree.")
+
 PROMPT = """You are the editor of CardStock, a trading-card price site, writing one \
 article for collectors. Below is the complete, machine-computed facts pack \
 (JSON) for this article. Write the prose around those numbers.
@@ -131,6 +139,8 @@ or a chart the caption goes under:
 is named by what it covers ("the last five releases", "the six sets we can \
 compare at this age"); never "every", "all" or "any" earlier set, never "ever", \
 "of all time", "in history" or "record", unless a fact states exactly that.
+
+{plain}
 
 Return ONLY a JSON object (no code fences, no commentary) with:
 - "headline": the article title, max {headline} words, Title Case, no final \
@@ -295,7 +305,7 @@ def _write(kind, facts, sections, headline_names):
         print("article_editorial: claude CLI not found, keeping templated text")
         return None
     prompt = PROMPT.format(
-        voice=VOICE, rules=RULES, lore=LORE, kind_desc=KIND_DESC[kind],
+        voice=VOICE, rules=RULES, lore=LORE, plain=PLAIN, kind_desc=KIND_DESC[kind],
         sections="\n".join(f'- "{k}": {d}' for k, d in sections),
         headline=LIMITS["headline"], lede=LIMITS["lede"], section=SECTION_LIMIT,
         header=HEADER_LIMIT, caption=CAPTION_LIMIT, closer=LIMITS["closer"],

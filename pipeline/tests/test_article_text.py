@@ -307,6 +307,18 @@ class Writer(unittest.TestCase):
         self.assertEqual(seen["cmd"][seen["cmd"].index("--effort") + 1], "medium")
         self.assertEqual(seen["timeout"], 1200)
 
+    def test_every_kind_of_article_is_told_to_remove_mannered_prose(self):
+        for kind in ("set", "game", "recent", "type"):
+            seen = {}
+            ae.subprocess.run = lambda cmd, input=None, **kw: (
+                seen.update(prompt=input) or types.SimpleNamespace(returncode=0, stdout="{}", stderr=""))
+            ae._write(kind, {"game": "Magic"}, [("movers", "the week's movers")], "the set")
+            self.assertIn("Please remove all mannered prose.", seen["prompt"], kind)
+            # after the voice notes, before the answer's format
+            self.assertLess(seen["prompt"].index("Voice:"), seen["prompt"].index("Please remove all mannered prose."))
+            self.assertLess(seen["prompt"].index("Please remove all mannered prose."),
+                            seen["prompt"].index("Return ONLY a JSON object"))
+
     def test_the_call_has_no_tools(self):
         seen, _ = self.call()
         cmd = seen["cmd"]
