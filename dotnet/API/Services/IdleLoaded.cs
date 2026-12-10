@@ -38,8 +38,12 @@ public sealed class IdleLoaded<T> : IDisposable where T : class
         _retryMs = (long)(retryAfterFailure ?? TimeSpan.FromMinutes(5)).TotalMilliseconds;
         _now = now ?? (() => Environment.TickCount64);
         if (watch)
-            _timer = new Timer(_ => { if (ReleaseIfIdle()) Reclaim(); }, null,
-                TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+            _timer = new Timer(_ =>
+            {
+                if (!ReleaseIfIdle()) return;
+                var (before, after) = Reclaim();
+                Console.WriteLine($"{_name}: the collector's committed memory went from {before} to {after} MB");
+            }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
     public bool IsLoaded { get { lock (_gate) return _value != null; } }
@@ -86,13 +90,19 @@ public sealed class IdleLoaded<T> : IDisposable where T : class
     }
 
     // A quarter gigabyte of large arrays does not go back to the system on
-    // its own for a long while; one full, compacting collection hands it back.
-    private static void Reclaim()
+    // its own. Aggressive is the mode that asks the collector to give back
+    // everything it can. The first version (Forced) logged "let go" on the
+    // server and ten minutes later the process still held a 232 MB region,
+    // most of it in swap, though the same code on a Mac returned it at once;
+    // so the collector's own count is logged, before and after, in MB.
+    private static (long Before, long After) Reclaim()
     {
+        var before = GC.GetGCMemoryInfo().TotalCommittedBytes >> 20;
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         GC.WaitForPendingFinalizers();
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        return (before, GC.GetGCMemoryInfo().TotalCommittedBytes >> 20);
     }
 
     public void Dispose()
