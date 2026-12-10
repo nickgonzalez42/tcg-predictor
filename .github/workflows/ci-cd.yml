@@ -24,6 +24,20 @@ jobs:
       - name: Publish (self-contained linux-x64)
         run: dotnet publish dotnet/API -c Release -r linux-x64 --self-contained true -o api-out
 
+  # The API's own tests (2026-12-10, dotnet/API.Tests): the API is started in
+  # memory against small SQLite files the run writes under the temp folder,
+  # and asked for the catalog, a card page, the movers, the home numbers and
+  # the sitemaps. No database, port or secret is involved.
+  test-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Tests
+        run: dotnet test dotnet/API.Tests
+
   build-client:
     runs-on: ubuntu-latest
     steps:
