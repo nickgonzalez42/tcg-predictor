@@ -30,7 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _paths import DATA_DIR as BASE
-from report_editorial import LIMITS, _clean, _find_cli, _headline, writer_cmd, writer_timeout
+from report_editorial import LIMITS, _clean, _find_cli, _headline, cli_said, writer_cmd, writer_timeout
 
 from _paths import PRED_DB
 
@@ -84,7 +84,7 @@ def ask(cli, items, cap):
     out = subprocess.run(writer_cmd(cli), input=prompt, capture_output=True,
                          text=True, timeout=writer_timeout())
     if out.returncode != 0:
-        print(f"claude CLI exit {out.returncode}: {out.stderr.strip()[:200]}",
+        print(f"claude CLI exit {out.returncode}: {cli_said(out)}",
               file=sys.stderr)
         return {}
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", out.stdout.strip())

@@ -27,7 +27,7 @@ import re
 import subprocess
 import sys
 
-from report_editorial import LORE, _clean, _find_cli, _headline, writer_cmd, writer_timeout
+from report_editorial import LORE, _clean, _find_cli, _headline, cli_said, writer_cmd, writer_timeout
 
 LIMITS = {"headline": 12, "lede": 85, "closer": 32}
 SECTION_LIMIT = 95
@@ -310,7 +310,7 @@ def _write(kind, facts, sections, headline_names):
               file=sys.stderr)
         return None
     if out.returncode != 0:
-        print(f"article_editorial: CLI exit {out.returncode}: {out.stderr.strip()[:200]}",
+        print(f"article_editorial: CLI exit {out.returncode}: {cli_said(out)}",
               file=sys.stderr)
         return None
     raw = out.stdout.strip()

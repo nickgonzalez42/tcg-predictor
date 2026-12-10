@@ -156,9 +156,21 @@ WRITER_TIMEOUT = 900
 
 
 def writer_cmd(cli):
+    """No tools and no MCP servers (2026-12-10): the prompt carries card and
+    set names written by outside sites, and a headless session otherwise
+    starts with this machine's allow rules. The writer only ever needed to
+    answer with text."""
     return [cli, "-p", "--model", "claude-sonnet-5",
             "--effort", os.environ.get("TCG_PROSE_EFFORT", WRITER_EFFORT),
+            "--tools", "", "--strict-mcp-config",
             "--output-format", "text"]
+
+
+def cli_said(out):
+    """Why a call failed, for the log. The CLI prints its reason ("Not logged
+    in", a usage limit) on STDOUT; the log used to quote stderr alone, so
+    three nights of 2026-12-06..08 read "CLI exit 1:" with nothing after it."""
+    return " ".join((out.stderr.strip() or out.stdout.strip()).split())[-200:]
 
 
 def writer_timeout():
@@ -232,7 +244,7 @@ def write_editorial(facts):
         return None
     if out.returncode != 0:
         print(f"report_editorial: CLI exit {out.returncode}: "
-              f"{out.stderr.strip()[:200]} — keeping templated text",
+              f"{cli_said(out)} — keeping templated text",
               file=sys.stderr)
         return None
 

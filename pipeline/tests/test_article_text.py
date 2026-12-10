@@ -307,6 +307,31 @@ class Writer(unittest.TestCase):
         self.assertEqual(seen["cmd"][seen["cmd"].index("--effort") + 1], "medium")
         self.assertEqual(seen["timeout"], 1200)
 
+    def test_the_call_has_no_tools(self):
+        seen, _ = self.call()
+        cmd = seen["cmd"]
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+        self.assertIn("--strict-mcp-config", cmd)
+        self.assertEqual(cmd[-2:], ["--output-format", "text"])
+
+    def test_a_failed_call_says_what_the_cli_said(self):
+        import contextlib
+        import io
+
+        def fails(stdout, stderr):
+            ae.subprocess.run = lambda cmd, input=None, **kw: types.SimpleNamespace(
+                returncode=1, stdout=stdout, stderr=stderr)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                out = ae._write("set", {"game": "Magic"}, [("movers", "the week's movers")], "the set")
+            self.assertIsNone(out)
+            return err.getvalue().strip()
+        # the CLI's reason is on stdout; stderr is empty (2026-12-06..08)
+        self.assertEqual(fails("Not logged in · Please run /login\n", ""),
+                         "article_editorial: CLI exit 1: Not logged in · Please run /login")
+        self.assertEqual(fails("ignored", "boom\n"), "article_editorial: CLI exit 1: boom")
+        self.assertEqual(fails("", ""), "article_editorial: CLI exit 1:")
+
     def test_the_reports_use_the_same_call(self):
         import report_editorial as re_
         self.assertEqual(re_.writer_cmd("x"), ae.writer_cmd("x"))
