@@ -19,6 +19,7 @@ Usage:  python3 prerender_pages.py [--root /srv/tcg]
 import argparse
 import glob
 import html
+import itertools
 import json
 import os
 import re
@@ -320,6 +321,45 @@ def write(root_new, rel, content):
         f.write(content)
 
 
+class Beside:
+    """One table's rows for one game, read in card-id order beside the cards.
+
+    rows: an iterator of tuples that START with a product_id and are sorted
+    by it (the query's ORDER BY). of(pid) returns that card's rows without
+    the id, [] when it has none. The cards are walked in the same order, so
+    the table is read once, front to back, and nothing of it is kept: the
+    forecasts and their written reasons for every game at once were most of
+    the 800 MB this script was killed at (see main)."""
+
+    def __init__(self, rows):
+        self._groups = itertools.groupby(rows, key=lambda r: r[0])
+        self._pid, self._rows = None, []
+        self._asked, self._done = None, False
+
+    def of(self, pid):
+        # Asking out of order would skip rows without a word, and a page
+        # would quietly lose its forecast. Better no pages tonight.
+        if self._asked is not None and pid <= self._asked:
+            raise ValueError(f"cards not in id order: {pid} after {self._asked}")
+        self._asked = pid
+        while not self._done and (self._pid is None or self._pid < pid):
+            try:
+                self._pid, group = next(self._groups)
+                self._rows = [r[1:] for r in group]
+            except StopIteration:
+                self._done, self._pid, self._rows = True, None, []
+        return self._rows if self._pid == pid else []
+
+
+def rows_or_none(conn, sql, args):
+    """A query's rows; none at all when its table is not there yet (the
+    first night of a new table), as the old whole-table loads allowed."""
+    try:
+        return conn.execute(sql, args)
+    except sqlite3.Error:
+        return iter(())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/srv/tcg")
@@ -334,24 +374,22 @@ def main():
     if os.path.exists(out_new):
         shutil.rmtree(out_new)
 
+    # Memory (2026-12-10). This used to load, for every game at once, each
+    # ladder, each forecast with its written reason and each last-sale row
+    # into dicts, and then each game's cards with their card text. On the
+    # 1.9 GB server it was killed for memory at about 800 MB on four nights
+    # (12-04, 12-05, 12-07, 12-08); the reasons alone are 181 MB of text.
+    # Every table here is keyed by product_id and the cards come in that
+    # order, so each game's rows are now read beside its cards (Beside) and
+    # only the set lists are held. Measured on a copy of the 12-10 data,
+    # all twelve games, 232,791 card pages, every file the same byte for
+    # byte: peak memory 875 MB before, 50 MB after. Processor time is the
+    # same; on the Mac the run took 80 to 105 s against 72 to 77, because
+    # the reads now fall between the file writes instead of before them
+    # (with the writes switched off, 37 s against 34).
     pc = sqlite3.connect(os.path.join(cards_dir, "pricecharting.db"))
-    ladders = {}
-    for row in pc.execute("SELECT game, product_id, ungraded, grade7, grade8, grade9, "
-                          "grade95, psa10 FROM pricecharting"):
-        ladders[(row[0], row[1])] = dict(zip([c for c, _ in GRADE_COLS], row[2:]))
-    pc.close()
-
     pred = sqlite3.connect(os.path.join(cards_dir, "predictions.db"))
-    fcs = {}
-    reasons = {}
     try:
-        for g, pid, h, base, fp, lo, hi, why in pred.execute(
-                "SELECT game, product_id, horizon, base_price, forecast_price, low, high, reason "
-                "FROM forecasts "
-                "WHERE target='ungraded' AND printing='' AND horizon IN ('1m','6m','12m')"):
-            fcs.setdefault((g, pid), []).append((h, base, fp, lo, hi))
-            if why:
-                reasons.setdefault((g, pid), {})[h] = why
         top = pred.execute(
             "SELECT game, product_id, base_price, forecast_price FROM forecasts "
             "WHERE target='ungraded' AND horizon='1m' AND printing='' AND base_price >= 10 "
@@ -370,15 +408,6 @@ def main():
             "ORDER BY published_at DESC, slug").fetchall()
     except sqlite3.Error:
         articles = []
-    # When each card last sold (build_card_trends.build_sales, 2026-12-01).
-    # No table (the first night, or its step failed): every card page states
-    # the market price and claims nothing about sales.
-    try:
-        sales = {(g, pid): (last, counted) for g, pid, last, counted in pred.execute(
-            "SELECT game, product_id, last_sale_week, counted_on FROM card_sales")}
-    except sqlite3.Error:
-        sales = {}
-    pred.close()
 
     # The set pages that exist (pipeline/set_pages.py ships this list with
     # them): a card links to its set page only when there is one.
@@ -391,30 +420,58 @@ def main():
     as_of = f"{date.today():%B} {date.today().day}, {date.today().year}"
 
     n_cards = 0
-    top_names = {}
+    per_game = {}                 # game -> card pages written
+    top_names = {}                # the names of the home page's twenty top calls
+    top_keys = {(g, pid) for g, pid, _b, _f in top}
+    grade_cols = [c for c, _ in GRADE_COLS]
     for db in sorted(glob.glob(os.path.join(data, "*_cards.db"))):
         game = os.path.basename(db).replace("_cards.db", "")
         if args.games and game not in args.games.split(","):
             continue
         label = GAME_LABELS.get(game, game)
+        which = ("FROM cards WHERE near_mint_price IS NOT NULL AND image_path IS NOT NULL "
+                 "AND name IS NOT NULL")
+        # product_id is the cards table's key, so this is the order it was
+        # always read in; it is spelled out because Beside depends on it.
+        by_id = " ORDER BY product_id" + (f" LIMIT {int(args.limit)}" if args.limit else "")
         conn = sqlite3.connect(db)
-        cards = conn.execute(
-            "SELECT product_id, name, set_name, rarity, card_number, description, "
-            "near_mint_price FROM cards "
-            "WHERE near_mint_price IS NOT NULL AND image_path IS NOT NULL AND name IS NOT NULL"
-            + (f" LIMIT {int(args.limit)}" if args.limit else "")).fetchall()
-        conn.close()
+        # First pass: who is in which set (a card page lists its set-mates).
+        # It needs no order, so SQLite answers it from idx_cards_catalog
+        # alone and the table is still read only once (0.4 s for all games
+        # against 7 s). A test run's LIMIT must pick the same cards in both
+        # passes, so only then is this one ordered too.
         by_set = {}
-        for c in cards:
-            if c[2] and c[2].strip():
-                by_set.setdefault(c[2].strip(), []).append((c[0], c[1], c[6]))
+        for pid, name, sname, nm in conn.execute(
+                "SELECT product_id, name, set_name, near_mint_price " + which
+                + (by_id if args.limit else "")):
+            if sname and sname.strip():
+                by_set.setdefault(sname.strip(), []).append((pid, name, nm))
+        # Dearest first, ties by id: what the stable sort by price gave when
+        # the cards arrived in id order.
         for members in by_set.values():
-            members.sort(key=lambda m: -(m[2] or 0))
+            members.sort(key=lambda m: (-(m[2] or 0), m[0]))
         slug_uses = {}
         for sname in by_set:
             slug_uses[slugify(sname)] = slug_uses.get(slugify(sname), 0) + 1
         hub = f"/sets/{game}" if f"/sets/{game}" in set_paths else "/catalog"
-        for r in cards:
+        # Second pass: one card at a time, with its card text, and this
+        # game's ladders, forecasts and last sales read beside it.
+        ladder_of = Beside(pc.execute(
+            "SELECT product_id, ungraded, grade7, grade8, grade9, grade95, psa10 "
+            "FROM pricecharting WHERE game=? ORDER BY product_id", (game,)))
+        calls_of = Beside(rows_or_none(
+            pred, "SELECT product_id, horizon, base_price, forecast_price, low, high, reason "
+                  "FROM forecasts WHERE game=? AND target='ungraded' AND printing='' "
+                  "AND horizon IN ('1m','6m','12m') ORDER BY product_id", (game,)))
+        # When each card last sold (build_card_trends.build_sales, 2026-12-01).
+        # No table (the first night, or its step failed): every card page
+        # states the market price and claims nothing about sales.
+        sale_of = Beside(rows_or_none(
+            pred, "SELECT product_id, last_sale_week, counted_on FROM card_sales "
+                  "WHERE game=? ORDER BY product_id", (game,)))
+        for r in conn.execute(
+                "SELECT product_id, name, set_name, rarity, card_number, description, "
+                "near_mint_price " + which + by_id):
             pid, name = r[0], r[1]
             sname = (r[2] or "").strip()
             # Two sets whose names make the same slug: set_pages gives the
@@ -422,17 +479,21 @@ def main():
             sp = f"/sets/{game}/{slugify(sname)}"
             set_path = sp if sname and slug_uses.get(slugify(sname)) == 1 and sp in set_paths else None
             mates = [m for m in by_set.get(sname, []) if m[0] != pid][:8]
-            ladder = ladders.get((game, pid))
+            ladder = ladder_of.of(pid)
+            ladder = dict(zip(grade_cols, ladder[0])) if ladder else None
+            calls = calls_of.of(pid)          # [(horizon, base, forecast, low, high, reason)]
+            reasons = {h: why for h, _base, _fp, _lo, _hi, why in calls if why}
+            sale = sale_of.of(pid)
             # The model's call is a return from the price it saw; the page
             # applies it to today's price, as the app does (2026-11-06).
             fc = []
-            for h, base, fp, lo, hi in sorted(fcs.get((game, pid), []),
-                                              key=lambda x: {"1m": 0, "6m": 1, "12m": 2}[x[0]]):
+            for h, base, fp, lo, hi, _why in sorted(
+                    calls, key=lambda x: {"1m": 0, "6m": 1, "12m": 2}[x[0]]):
                 k = r[6] / base if r[6] and base else 1.0
                 fc.append((h, fp * k, lo * k, hi * k))
-            body = card_body(game, r, ladder, fc, reasons.get((game, pid)), label=label,
+            body = card_body(game, r, ladder, fc, reasons or None, label=label,
                              hub=hub, set_path=set_path, mates=mates, as_of=as_of,
-                             sale=sales.get((game, pid)))
+                             sale=sale[0] if sale else None)
             # Forecast in the description = the hook in a link preview.
             fc_bit = ""
             if fc and r[6]:
@@ -451,8 +512,13 @@ def main():
                   page(f"/catalog/{game}/{pid}", card_title(name, r[4], sname), desc, body,
                        og_image=f"{IMG}/{game}/{pid}.jpg",
                        ld=[card_ld(game, label, r, ladder, desc), crumb_ld(trail)]))
-            top_names[(game, pid)] = name
+            if (game, pid) in top_keys:
+                top_names[(game, pid)] = name
+            per_game[game] = per_game.get(game, 0) + 1
             n_cards += 1
+        conn.close()
+    pc.close()
+    pred.close()
 
     movers = "".join(
         f"<tr><td><a href='{SITE}/catalog/{g}/{pid}'>{html.escape(top_names.get((g, pid), str(pid)))}</a></td>"
@@ -461,8 +527,10 @@ def main():
     # The home page (2026-11-24): its title said "CardStock" twice, it carried
     # no structured data (crawlers get THIS copy, not the app shell that has
     # it) and it linked to no game, set, article or guide.
-    games_here = sorted({g for g, _pid in top_names},
-                        key=lambda g: -sum(1 for k in top_names if k[0] == g))
+    # Most cards first. Games with the same count (a test run's LIMIT) keep
+    # file order; they used to come out of a set, in an order that changed
+    # from one run to the next.
+    games_here = sorted(per_game, key=lambda g: -per_game[g])
     game_links = "".join(
         f"<li><a href='{SITE}{'/sets/' + g if '/sets/' + g in set_paths else '/catalog?game=' + g}'>"
         f"{html.escape(GAME_LABELS.get(g, g))} card prices</a></li>" for g in games_here)
@@ -506,9 +574,6 @@ def main():
     # JavaScript: a crawler saw a bare title where a human sees the whole
     # site. Each hub now lists what it holds, so the three entry points carry
     # real content and link onward to the pages worth crawling.
-    per_game = {}
-    for (g, _pid) in top_names:
-        per_game[g] = per_game.get(g, 0) + 1
     game_rows = "".join(
         f"<tr><td><a href='{SITE}{'/sets/' + g if '/sets/' + g in set_paths else '/catalog?game=' + g}'>"
         f"{html.escape(GAME_LABELS.get(g, g))}</a></td><td>{n:,} cards</td></tr>"
