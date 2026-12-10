@@ -1,4 +1,4 @@
-import z from "zod";
+import { z } from "./z";
 
 // At least 6 chars with one digit, lower, upper, and special; no whitespace.
 // (An earlier version had HTML-escaped entities inside the character class —

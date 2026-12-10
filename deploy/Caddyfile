@@ -39,13 +39,28 @@ cardstock.guide {
 	# the name today, and those two are hard to take back. No other site may
 	# frame these pages, files are served as the type they say they are, and
 	# an outside site learns which site a click came from, never which page.
-	# No Content-Security-Policy yet: the ad and sign-in scripts would need a
-	# tested list first.
+	#
+	# Content-Security-Policy (2026-12-10): what a page here may load, and
+	# from where. Scripts and everything else come from this site only;
+	# the two exceptions are Google's font files and the card pictures on
+	# CloudFront. No frames, no plugins, forms post here only.
+	# 'unsafe-inline' stays for scripts and styles: every static page
+	# (reports, articles, sets, guides) carries its menu, picker and
+	# page-view scripts inline and uses on-click attributes, and the app
+	# shell has an inline start-up script. So this stops a page from loading
+	# anything from an outside host; it does not stop injected inline
+	# script. Tested with deploy/csp_check.py: every public page at desktop
+	# and phone width, nothing refused.
+	# WHEN ADS ARE TURNED ON (ADSENSE_ENABLED), this line must first allow
+	# Google's ad hosts for script, frame, img and connect, or no ad loads.
+	# Sign-in with Google needs nothing here: it is a plain link to the API,
+	# which redirects to Google.
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "SAMEORIGIN"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://d18pzythfo0bgy.cloudfront.net; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; frame-src 'none'; upgrade-insecure-requests"
 	}
 
 	# One address per page (2026-11-24): /catalog/onepiece/123/ used to answer
