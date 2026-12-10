@@ -67,6 +67,28 @@ class Review(unittest.TestCase):
             self.assertIn(want, text)
         self.assertNotIn("5/5", text)                       # a whole article is not a fault
 
+    def test_the_link_review_reports_under_fine(self):
+        log = LOG + "  doubt    [magic] 5 Sol Ring -> 9 Sol Ring [Foil] #1: foil page\n" \
+                    "card links: 12 confirmed, 1 doubted; suggestions: 3 linked, 4 dropped, 0 unsure; " \
+                    "0 left for the next run\n"
+        problems, fine, _ = mc.review("2026-11-27", "2026-11-27", STATE, log)
+        self.assertEqual(problems, [])
+        self.assertIn("Card links checked by Claude: 12 confirmed, 1 doubted; suggestions: 3 linked, "
+                      "4 dropped, 0 unsure; 0 left for the next run.", fine)
+
+    def test_a_night_with_no_links_to_review_says_nothing(self):
+        _, fine, _ = mc.review("2026-11-27", "2026-11-27", STATE, LOG + "card links: nothing to review\n")
+        self.assertFalse(any("Card links" in f for f in fine))
+
+    def test_a_link_review_without_an_answer_is_its_own_fault(self):
+        for line in ("match_review_auto: the Claude call failed (exit 1: Not logged in); 60 item(s) wait",
+                     "match_review_auto: no usable answer for 60 item(s); they wait",
+                     "(match_review_auto failed — non-fatal)"):
+            problems, _, _ = mc.review("2026-11-27", "2026-11-27", STATE, LOG + line + "\n")
+            self.assertEqual(len(problems), 1, line)
+            self.assertIn("The card link review got no answer", problems[0])
+            self.assertNotIn("article writer", problems[0])
+
     def test_many_lines_of_one_kind_are_cut_short(self):
         log = LOG + "\n".join(f"step{i}: non-fatal error: boom" for i in range(7))
         problems, _f, _p = mc.review("2026-11-27", "2026-11-27", STATE, log)

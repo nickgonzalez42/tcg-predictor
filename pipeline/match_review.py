@@ -20,6 +20,10 @@ only ever holds cards matched AFTER today. A reviewed card whose pc_id later
 changes under it resurfaces automatically with a MATCH CHANGED badge.
 
 Stdlib only; binds localhost. Run:  python3 pipeline/match_review.py
+
+Since 2026-12-10 the nightly no longer opens this page: the same two queues
+are ruled on by a Claude call (match_review_auto.py), on the user's word.
+The page still works by hand, and its files are the ones that call writes.
 """
 import csv
 import json

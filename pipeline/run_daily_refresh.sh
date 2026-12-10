@@ -516,14 +516,19 @@ main_stages() {
     [ $trc -eq 0 ] && note "ok tail"
   fi
   # Per-printing PC history for variants the ingest discovered (bounded,
-  # labeled-namespace-only), then the match review for what pc-link-suggest
-  # queued. Both follow the tail steps that feed them. Skipped when the next
-  # night ended the tail (143) or it is late on the batch's own day.
+  # labeled-namespace-only), then the link review for what pc-link-suggest
+  # queued and for any link not yet confirmed. Both follow the tail steps
+  # that feed them. Skipped when the next night ended the tail (143) or it
+  # is late on the batch's own day.
+  # The review is a Claude call (match_review_auto.py, 400 items and 30
+  # minutes at most), no longer a page opened for a person: "stop doing the
+  # card link review. I just want to do a claude call to review and confirm
+  # those" (user, 2026-12-10). The page had opened every morning since
+  # 2026-11-20 with 2,816 links waiting. Its result is one "card links:"
+  # line in this log, which the morning check reads.
   if [ $trc -ne 143 ] && ! has "ok post" && [[ "$(date '+%F %H%M')" < "$BATCH 1730" ]]; then
     run backfill "$PY" pc_printing_backfill.py --limit 600 || echo "(pc_printing_backfill failed — non-fatal)"
-    if [ "$DRY" = 1 ]; then echo "DRY [review] match_review.py --if-pending"
-    else "$PY" match_review.py --if-pending >> "$LOG_DIR/match_review.log" 2>&1 &!
-    fi
+    run review "$PY" match_review_auto.py || echo "(match_review_auto failed — non-fatal)"
     note "ok post"
   fi
   note "done"

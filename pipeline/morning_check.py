@@ -53,6 +53,10 @@ FAULTS = [
     (re.compile(r"ran \d+ words against"), "A written section ran too long and was dropped"),
     (re.compile(r"read failed"), "An article could not read part of its data"),
     (re.compile(r"MATCH CHANGED|OVERRIDE UNRESOLVED"), "A card link needs a look"),
+    # The link review is a Claude call since 2026-12-10. Its own failure
+    # lines never say "CLI", so the article writer's entry does not claim them.
+    (re.compile(r"match_review_auto: (the Claude call failed|no usable answer)|match_review_auto failed"),
+     "The card link review got no answer; those links wait for tomorrow's run"),
     # 2026-12-01: the 11-20 weekly upload timed out and the log's only word
     # on it, "(backup_to_s3 failed — non-fatal)", matched nothing above.
     # backup_to_s3.sh ends a bad run on "NOT in S3 tonight: <files>"; a try
@@ -66,6 +70,7 @@ KEPT = re.compile(r"kept \d+ prose field\(s\) \((\d+)/(\d+) sections\)")
 PRERENDER = re.compile(r"prerendered ([\d,]+) card pages .* in (\d+)s")
 STALE = re.compile(r"^(graded|sales): ([\d,]+) card\(s\) over \d+ days")
 INDEXNOW = re.compile(r"indexnow: answered (\d+)")
+LINKS = re.compile(r"^card links: (\d[\d,]* confirmed.*)$")
 
 
 def clock(stamp):
@@ -144,6 +149,10 @@ def review(batch, today, state_text, log_text):
         problems.append(f"The crawler pages took {pre[-1].group(2)} s to rebuild (usually under 800).")
     elif pre:
         fine.append(f"Crawler pages rebuilt: {pre[-1].group(1)} cards in {pre[-1].group(2)} s.")
+
+    links = [m for m in (LINKS.match(ln.strip()) for ln in lines) if m]
+    if links:
+        fine.append(f"Card links checked by Claude: {links[-1].group(1)}.")
 
     for ln in lines:
         m = WROTE.match(ln.strip())
