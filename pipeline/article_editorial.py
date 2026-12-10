@@ -12,11 +12,14 @@ from the pack, never invent a figure, a cause or a news event; the output is
 strict JSON of plain-text strings, tag-stripped here and HTML-escaped at the
 injection site; any failure leaves the caller on its templated sentences.
 
-Voice: the classic Cracked.com house style the user installed as a skill on
-2026-11-06 (classic-cracked-voice: a flat fact, then one swerve; a governing
-metaphor in the first sentence; "you" prods, "we" confesses; one refrain;
-captions as a second joke track; Title Case thesis headers). Profanity is
-deliberately OFF: this is a public site with an AdSense application pending.
+Voice: dry and plain since 2026-12-10 (user: "remove all mannered prose, lose
+the jokes but keep the tone"). Until then it was the classic Cracked.com
+house style installed on 2026-11-06: a governing metaphor in the first
+sentence, one comic swerve per fact, a refrain, captions as a second joke
+track, headers that were jokes. The deadpan, done-the-reading tone is kept;
+the metaphor, the jokes, the refrain and the punch-line fragments are gone,
+and the answer's format no longer asks for any of them. The weekly reports
+(report_editorial.py) have their own prompt and were not changed.
 
 Set TCG_REPORT_PROSE=0 to disable (shared switch with the weekly reports).
 """
@@ -27,7 +30,7 @@ import re
 import subprocess
 import sys
 
-from report_editorial import LORE, _clean, _find_cli, _headline, cli_said, writer_cmd, writer_timeout
+from report_editorial import _clean, _find_cli, _headline, cli_said, writer_cmd, writer_timeout
 
 LIMITS = {"headline": 12, "lede": 85, "closer": 32}
 SECTION_LIMIT = 95
@@ -61,30 +64,23 @@ CAPTION_LIMIT = 20
 HEADER_LIMIT = 9
 
 VOICE = """\
-Voice: the classic Cracked.com house style. A deadpan explainer who has done \
-the reading. Open the lede with ONE governing metaphor that reframes the \
-subject (a set as a heist movie, a game as a police lineup, a rarity as a \
-tax bracket), extend it for one more sentence, then go straight into the \
-numbers. That is the article's only metaphor (user rule, 2026-11-10): bring \
-it back sparingly, two or three light callbacks across the whole piece at \
-most, never a fresh metaphor for a new section, and none at all while \
-listing numbers. The base unit is a plainly stated, checkable fact followed by ONE \
-comic swerve. Not three jokes per fact. One. "You" prods the reader with \
-hypotheticals about what they were doing; "we" includes the site in the \
-stupidity. A sincere point lasts one or two sentences, backed by a number, \
-then a joke; never end a section on the sincere sentence. Read card names \
-and keywords literally against their price moves (a card called Destroyed \
-going down, a card called Victory losing). Pop culture as evidence, one \
-reference per joke, roughly 1980 to 2015, only where it makes the thing \
-instantly legible. Pick ONE refrain, a one or two word deadpan sentence, and \
-use it two or three times across the piece as a callback. Headers are Title \
-Case thesis-jokes, a declarative claim that is also funny, never a pun for \
-its own sake. Long clause-stacked setup sentences with parentheticals, then \
-a fragment. The fragment is the punch. End the piece on the joke: no \
-summary, no moral, no "in conclusion". Captions are a second joke track: an \
-imagined first-person line from the card, a deadpan false label, or a \
-one-word deflation. Targets are the market, the cards, the hobby and us; \
-never the reader as a person, never a real company or player by name.\
+Voice (user rule, 2026-12-10: "remove all mannered prose, lose the jokes but \
+keep the tone"). The tone is a dry, level explainer who has done the reading \
+and is not selling anything: deadpan, exact, unimpressed by hype, at ease \
+saying that a number is small or that the model was wrong. That stays. The \
+performance goes. No jokes and no punch lines. No metaphors, similes or \
+governing image. No refrain or callback. No sentence fragments or one-word \
+sentences for effect. No pop-culture references. No imagined lines from a \
+card, no reading a card's name against its price, no rhetorical questions, \
+no teasing the reader, no winking asides in parentheses. \
+Write plain declarative sentences: a checkable fact, then the fact that \
+gives it meaning (the same cards a month or a year earlier, the game's other \
+cards, the earlier sets at the same age). Concrete nouns, ordinary verbs, \
+the numbers doing the work. "You" is the collector reading; "we" is \
+CardStock. A plain observation may stand on its own without a kicker. \
+Headers are Title Case statements of what the section found. Captions say \
+what the picture or chart shows. End on a fact: no summary, no moral, no \
+"in conclusion". Never a real company or player by name.\
 """
 
 RULES = """\
@@ -113,13 +109,22 @@ never as the pack stores it (2026-06-01).
 to be wrong in print.\
 """
 
-# The user's own sentence, added to every article's prompt on 2026-12-10
-# ("For all of our articles, add this prompt: Please remove all mannered
-# prose."). It goes in word for word, after the voice notes, and says it
-# wins where the two disagree: the voice above asks for a governing
-# metaphor, a refrain and fragment punch lines, which is mannered prose.
-PLAIN = ("Please remove all mannered prose. This comes after the voice notes above and "
-         "outranks them wherever the two disagree.")
+# The user's own sentence, in every article's prompt word for word since
+# 2026-12-10 ("For all of our articles, add this prompt: Please remove all
+# mannered prose."). The same afternoon the voice notes were rewritten to
+# agree with it; before that the first article written with it still opened
+# on a metaphor, because the notes above asked for one.
+PLAIN = "Please remove all mannered prose."
+
+# What a card IS, for the writer. The reports' LORE block invites two or
+# three touches of a character's story "for colour", read against the price;
+# that is a flourish, so articles get only this.
+ABOUT = """\
+Where a card carries an "about" line in the facts (its type, crew, source \
+series, traits), that says which character or thing the card is. You may \
+use it to say in a few plain words what a card is when that helps a reader \
+place it. Do not tell its story, and never give it as a reason a price moved.\
+"""
 
 PROMPT = """You are the editor of CardStock, a trading-card price site, writing one \
 article for collectors. Below is the complete, machine-computed facts pack \
@@ -159,18 +164,19 @@ This Age", "Hyperia City Is Tracking a Typical Lorcana Set a Month In". \
 Without "context": "Reality Fracture's Chase Cards Fell 44.3 Percent in a \
 Month".
 - "lede": 3 to 4 sentences opening the article (max {lede} words): the \
-governing metaphor, then the headline numbers from "totals", and, when \
-"context" is present, the standing against the earlier sets at this age in \
-plain words (what a typical set of this game had done by now, and where this \
-one sits).
+headline numbers from "totals", stated plainly with what they cover, and, \
+when "context" is present, the standing against the earlier sets at this age \
+in plain words (what a typical set of this game had done by now, and where \
+this one sits). No scene-setting and no image.
 - "sections": object mapping each section key above to one paragraph of 3 \
 to 5 sentences (max {section} words each) grounded in that section's facts.
 - "headers": object mapping each section key to its Title Case header (max \
-{header} words).
+{header} words): a plain statement of what the section found.
 - "captions": object mapping each section key to one caption for its picture \
-or chart (max {caption} words).
-- "closer": one or two sentences that end the article on the joke (max \
-{closer} words), ideally the refrain.
+or chart (max {caption} words): what it shows.
+- "closer": one or two plain sentences that end the article on a fact from \
+the pack worth remembering (max {closer} words). No joke, no moral, no \
+summary of the piece.
 
 FACTS:
 {facts}
@@ -222,12 +228,11 @@ KIND_DESC = {
 _RECENT = {}
 RECENT_BLOCK = """\
 ALREADY USED by our last few articles. Do not reuse any of these, and do not \
-reuse one with a word swapped ("Still sealed." after "Still falling." is the \
-same line; so is "Most of Lorcana Costs Less Than a Dollar" after "Most of \
-Gundam's Cards Live Under a Dollar"). Find a header that says what THIS \
-section found and a refrain built on a different word:
+reuse one with a word swapped ("Most of Lorcana Costs Less Than a Dollar" \
+after "Most of Gundam's Cards Live Under a Dollar" is the same header). Find \
+a header that says what THIS section found, and do not repeat a short line:
 - headers: {headers}
-- refrains and closing lines: {refrains}
+- short lines: {refrains}
 
 """
 
@@ -305,7 +310,7 @@ def _write(kind, facts, sections, headline_names):
         print("article_editorial: claude CLI not found, keeping templated text")
         return None
     prompt = PROMPT.format(
-        voice=VOICE, rules=RULES, lore=LORE, plain=PLAIN, kind_desc=KIND_DESC[kind],
+        voice=VOICE, rules=RULES, lore=ABOUT, plain=PLAIN, kind_desc=KIND_DESC[kind],
         sections="\n".join(f'- "{k}": {d}' for k, d in sections),
         headline=LIMITS["headline"], lede=LIMITS["lede"], section=SECTION_LIMIT,
         header=HEADER_LIMIT, caption=CAPTION_LIMIT, closer=LIMITS["closer"],

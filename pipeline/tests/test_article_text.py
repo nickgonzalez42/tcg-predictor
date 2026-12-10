@@ -315,9 +315,35 @@ class Writer(unittest.TestCase):
             ae._write(kind, {"game": "Magic"}, [("movers", "the week's movers")], "the set")
             self.assertIn("Please remove all mannered prose.", seen["prompt"], kind)
             # after the voice notes, before the answer's format
-            self.assertLess(seen["prompt"].index("Voice:"), seen["prompt"].index("Please remove all mannered prose."))
+            self.assertLess(seen["prompt"].index("Voice ("), seen["prompt"].index("Please remove all mannered prose."))
             self.assertLess(seen["prompt"].index("Please remove all mannered prose."),
                             seen["prompt"].index("Return ONLY a JSON object"))
+
+    def test_the_prompt_keeps_the_tone_and_asks_for_no_jokes(self):
+        # 2026-12-10: "remove all mannered prose, lose the jokes but keep the tone"
+        ae.set_recent({"headers": ["A Header We Used"], "refrains": ["No seat."]})
+        try:
+            for kind in ("set", "game", "recent", "type"):
+                seen = {}
+                ae.subprocess.run = lambda cmd, input=None, **kw: (
+                    seen.update(prompt=input) or types.SimpleNamespace(returncode=0, stdout="{}", stderr=""))
+                ae._write(kind, {"game": "Magic"}, [("movers", "the week's movers")], "the set")
+                prompt = seen["prompt"].split("FACTS:")[0]
+                for kept in ("dry, level explainer", "No jokes and no punch lines", "No metaphors",
+                             "End on a fact", "A Header We Used", "No seat."):
+                    self.assertIn(kept, prompt, kind)
+                # nothing in the prompt may still ASK for the old devices
+                for gone in ("Cracked", "comic swerve", "the governing metaphor, then", "Pick ONE refrain",
+                             "second joke track", "on the joke", "ideally the refrain", "thesis-jokes",
+                             "Lore, sparingly", "Pop culture as evidence"):
+                    self.assertNotIn(gone, prompt, f"{kind}: {gone}")
+        finally:
+            ae.set_recent(None)
+
+    def test_the_reports_keep_their_own_prompt(self):
+        import report_editorial as re_
+        self.assertIn("Lore, sparingly", re_.LORE)
+        self.assertNotIn("mannered", re_.PROMPT)
 
     def test_the_call_has_no_tools(self):
         seen, _ = self.call()
