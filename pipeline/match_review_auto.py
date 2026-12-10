@@ -444,8 +444,13 @@ def describe(batch):
 # ------------------------------------------------------------------ the call
 
 def claude_cmd(cli):
+    """The call has no tools at all (--tools "", no MCP servers). Its prompt
+    carries page titles written by an outside site, and a headless session
+    otherwise starts with this machine's allow rules; checked 2026-12-10 that
+    with the flags a request to write a file writes none."""
     return [cli, "-p", "--model", os.environ.get("TCG_LINK_REVIEW_MODEL", MODEL),
             "--effort", os.environ.get("TCG_LINK_REVIEW_EFFORT", EFFORT),
+            "--tools", "", "--strict-mcp-config",
             "--output-format", "text"]
 
 

@@ -111,6 +111,15 @@ class Parse(unittest.TestCase):
         self.assertEqual(ma.parse("[1, 2]", self.batch), {})
 
 
+class Call(unittest.TestCase):
+    def test_the_call_has_no_tools(self):
+        cmd = ma.claude_cmd("claude")
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+        self.assertIn("--strict-mcp-config", cmd)
+        self.assertEqual(cmd[:2], ["claude", "-p"])
+        self.assertEqual(cmd[-2:], ["--output-format", "text"])
+
+
 class Batches(unittest.TestCase):
     def test_one_game_each_and_size(self):
         items = [item("link", n) for n in range(5)] + [item("link", n, game="lorcana") for n in range(3)]
