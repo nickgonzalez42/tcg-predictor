@@ -108,6 +108,14 @@ page is titled "[... Autograph]". A rarity in our name is a variant too, \
 Secret Rare)", or shortened as in "(UTR)" for Ultimate Rare: its page carries that \
 rarity in [brackets], "[Ultimate Rare 1st Edition]", and a page without it is the \
 ordinary printing's page, whatever its edition.
+   Magic is the exception to reading the label alone: there every variant of a card \
+has its own collector number within its set. When our number and the page's number \
+are both shown and equal, the set agrees and the two prices are within about twice \
+of each other, the page is the right one even if it words the variant differently or \
+not at all: PriceCharting titles many of our "(Borderless)" cards "[Extended Art]", \
+and some variant pages carry no bracket. With the numbers equal but the prices far \
+apart, or the sets different, doubt it. This holds for Magic only: in Yu-Gi-Oh! every \
+rarity of a card shares one number.
 5. The same finish. PriceCharting often has one page for the plain card and one \
 titled "[Foil]" (or "[... Foil]") for its foil printing.
    - priced_on is "Normal" and the card also has a foil printing: the foil page is \
