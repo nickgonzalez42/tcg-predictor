@@ -79,12 +79,17 @@ public class ImageSearchService : IDisposable
         _matrix = ReadFloats(r, (long)n * _dim);
     }
 
+    // Straight into the float array, a piece at a time: reading the bytes
+    // first and copying them over held the 244 MB index in memory twice.
     private static float[] ReadFloats(BinaryReader r, long count)
     {
-        var bytes = new byte[count * sizeof(float)];
-        r.BaseStream.ReadExactly(bytes);
         var out_ = new float[count];
-        Buffer.BlockCopy(bytes, 0, out_, 0, bytes.Length);
+        const int piece = 16 * 1024 * 1024;                     // floats per read (64 MB)
+        for (long at = 0; at < count; at += piece)
+        {
+            var span = out_.AsSpan((int)at, (int)Math.Min(piece, count - at));
+            r.BaseStream.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(span));
+        }
         return out_;
     }
 
@@ -165,7 +170,23 @@ public class ImageSearchService : IDisposable
 // DI wrapper so the app runs identically with or without the model artifacts
 // on disk: Service is null when Data/clip/ is absent and the endpoint answers
 // 503 instead of the whole container failing to resolve.
-public sealed class ImageSearchHolder
+//
+// Since 2026-12-10 the artifacts are loaded by the first photo search or scan
+// and let go after fifteen minutes without one (IdleLoaded): the first
+// request after a quiet spell waits a second or two for the load.
+public sealed class ImageSearchHolder : IDisposable
 {
-    public ImageSearchService? Service { get; init; }
+    public static readonly TimeSpan Idle = TimeSpan.FromMinutes(15);
+    private readonly IdleLoaded<ImageSearchService>? _scanner;
+
+    public ImageSearchHolder(string? dir)
+    {
+        if (dir != null && ImageSearchService.ArtifactsExist(dir))
+            _scanner = new IdleLoaded<ImageSearchService>("image search", () => new ImageSearchService(dir), Idle);
+    }
+
+    // Null without the artifacts, or while they cannot be read.
+    public ImageSearchService? Service => _scanner?.Get();
+
+    public void Dispose() => _scanner?.Dispose();
 }

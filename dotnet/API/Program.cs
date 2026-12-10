@@ -47,22 +47,17 @@ AddReadOnlySqlite<PredictionsContext>("PredictionsConnection");
 // Read-only PriceCharting graded prices.
 AddReadOnlySqlite<PriceChartingContext>("PriceChartingConnection");
 builder.Services.AddScoped<ReasoningService>();
-// Search-by-photo: CLIP encoder + card embedding index, loaded once (~450MB)
-// when the exported artifacts exist (pipeline/export_clip_onnx.py). Absent
-// artifacts -> Service stays null and the endpoint answers 503.
+// Search-by-photo: CLIP encoder + card embedding index (about 350 MB in
+// memory), from the exported artifacts (pipeline/export_clip_onnx.py).
+// Loaded by the first search or scan and let go after fifteen idle minutes
+// (ImageSearchHolder), not at startup. Absent artifacts -> Service stays
+// null and the endpoints answer 503; so do artifacts that cannot be read (a
+// corrupt or half-pushed file must never take the API down).
 // ClipDir (appsettings) points at them; prod keeps them under /srv/tcg/data,
 // outside the app directory the deploy rsyncs with --delete.
 var clipDir = builder.Configuration["ClipDir"]
               ?? Path.Combine(builder.Environment.ContentRootPath, "Data", "clip");
-ImageSearchService? imageSearch = null;
-if (ImageSearchService.ArtifactsExist(clipDir))
-{
-    // A corrupt or half-pushed artifact must never take the whole API down:
-    // log it and run without the scanner (the endpoints answer 503).
-    try { imageSearch = new ImageSearchService(clipDir); }
-    catch (Exception e) { Console.Error.WriteLine($"image search disabled: {e.GetType().Name}: {e.Message}"); }
-}
-builder.Services.AddSingleton(new ImageSearchHolder { Service = imageSearch });
+builder.Services.AddSingleton(new ImageSearchHolder(clipDir));
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddHostedService<StartupWarmup>();
 // S&P 500 closes for the portfolio benchmark (typed HttpClient, cache in store.db).
