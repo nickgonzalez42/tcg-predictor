@@ -5,6 +5,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>79311667-5696-4183-8a36-5bab7686f219</UserSecretsId>
+    <!-- The workstation garbage collector (2026-12-10). A web project gets the
+         server collector by default: one heap per core, sized for a machine
+         that is all the API's. On the 1.9 GB server the API held 906 MB two
+         minutes after a restart, and the nightly page builder beside it was
+         killed for memory on four nights (2026-12-04..08). Two cores and a
+         handful of visitors gain nothing from the server collector. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>
